@@ -7,6 +7,7 @@
 
 #pragma once
 #include "raylib.h"
+#include "CameraControl.hpp"
 
 class Runner
 {
@@ -18,9 +19,6 @@ private:
         void Update();
         void Draw();
         void Shutdown();
-
-        Vector2 ballPos;
-        Vector2 ballPosCursor;
-        Color ballColor;
-        Color ballColorCursor;
+        // camera object
+        CameraControl camera;
 };
