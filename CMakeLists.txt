@@ -21,6 +21,7 @@ set(SOURCE_FILES
         main.cpp
         src/Runner.cpp
         src/CameraControl.cpp
+        src/Drones.cpp
 
 )
 # rlsms link executable, main.cpp
