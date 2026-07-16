@@ -1,7 +1,6 @@
 /*  Author: Chang Oh
  *  Advisor: Dr. Au
  *  File: Settings.hpp
- *  Last Update: 7/07/26
  *  Description: help set values on precompiler
  *               and reduce clutter on other files
  */
@@ -10,6 +9,10 @@
 #include <vector>
 #include "CameraControl.hpp"
 #include "Drones.hpp"
+#include "raylib.h"
+#include "rlights.h"    // access to light, CreateLight(), UpdateLightValues()
+
+
 
 
 constexpr int FONT_NORMAL  = 50;    // normal font size
@@ -20,15 +23,21 @@ constexpr int WINDOW_HEIGHT = 900;  // initial window height
 inline CameraControl camera;   // initialize camera
 inline bool tabPressed = false; // toggle cursor
 // DRONE
-inline std::vector<Drones> drones;
+inline std::vector<Drones> drones;  // array of struct drones
 
-inline int slices = 16;        // sphere
+inline int slices = 6;        // sphere
 inline int gridSize = 20;
+inline float radius = .25; // 1/6 of spacing
 inline float spacing = 1.5f;   // grid spacing, drone collision detection radius, drone radius
 inline Mesh sphereMesh = {};
 inline Model sphereModel = {};
 // Picking
 inline Ray ray = { 0 };                    // Picking line ray
-inline RayCollision collision = { 0 };     // Ray collision hit info
-
+inline RayCollision rayCollision;     // Ray collision hit info
 // END DRONE
+
+// SHADER
+inline Shader shader;   // shader for drone
+inline Light light; // create light
+inline Material matInstances;   // instances for drone
+

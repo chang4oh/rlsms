@@ -1,7 +1,6 @@
 /*  Author: Chang Oh
  *  Advisor: Dr. Au
  *  File: Runner.hpp
- *  Last Update: 7/07/26
  *  Description: header for runner file
  */
 #pragma once
@@ -9,9 +8,6 @@
 
 class Runner
 {
-public:
-        void Run();
-
 private:
         // Runner
         void Initialize(); // Pre Game Loop
@@ -24,4 +20,7 @@ private:
         void DrawGround();
         void HUD(); // Game loop && BeginDrawing() - EndDrawing()
 
+public:
+        void Run();
+        
 };

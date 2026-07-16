@@ -1,15 +1,16 @@
 /*  Author: Chang Oh
  *  Advisor: Dr. Au
  *  File: Settings.hpp
- *  Last Update: 7/07/26
  *  Description: main runner file, orchestrates the
  *               raylib project
  */
 
-#include "raylib.h"
+#include "raylib.h"     // raylib general library
+#include "raymath.h"    // raylib math e.g. Vector3Zero()
+#define RLIGHTS_IMPLEMENTATION  // fixes the linker issue
+#include "Settings.hpp" // pulls in rlights.h can't include again, windows setting
 #include "Runner.hpp"   // this file's header
 #include "Drones.hpp"   // config drones
-#include "Settings.hpp" // windows setting
 
 void Runner::Run() {
 
@@ -33,7 +34,7 @@ void Runner::HUD() {
     const char* currentFPS = TextFormat("FPS: %i", GetFPS());
     DrawText(currentFPS, 10, 0, FONT_NORMAL, RAYWHITE);
     DrawText("SMS Builder | TAB to toggle cursor ", 10, 50, FONT_NORMAL, RAYWHITE);
-    if (collision.hit) DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30))/2, (int)(WINDOW_HEIGHT*0.1f), 30, GREEN);
+    if (rayCollision.hit) DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30))/2, (int)(WINDOW_HEIGHT*0.1f), 30, GREEN);
 }
 
 void Runner::DrawGround() {
@@ -46,6 +47,9 @@ void Runner::DrawGround() {
 
     // DRAWPLANE and CUSTOM DRAWGRID
     DrawPlane({gridSize * spacing/2 ,-0.01,gridSize * spacing/2}, {gridSize * spacing,gridSize * spacing}, DARKGREEN);
+    // DrawModel(groundModel, {gridSize * spacing/2 ,-0.01,gridSize * spacing/2}, 1.0f, WHITE); // if using shader
+
+
     // DrawGrid(gridSize, spacing);
     // The problem with DrawGrid is that by default has centerPos
     // However, I have moved the centerPos to bottom right vertex
@@ -63,6 +67,7 @@ void Runner::Initialize() {
     InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "SMS");
     // FPS, setback if VSYNC fails
     SetTargetFPS(60);
+
     // create Drone Mesh
     // 3D mesh defines shape, surface - (vertices, edges, faces)
     sphereMesh = GenMeshSphere(spacing/6, slices, slices);
@@ -75,11 +80,39 @@ void Runner::Initialize() {
     sphereModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
     // CREATE DRONE ON GRID
     CreateDrones(44,10,10);
+
+    // Uniforms in Raylib are global variables used in custom GLSL Shaders
+    // Load lighting shader
+    shader = LoadShader("resources/shaders/glsl330/lighting_instancing.vs", "resources/shaders/glsl330/lighting.fs");
+    // Get shader locations
+    shader.locs[SHADER_LOC_VECTOR_VIEW] = GetShaderLocation(shader, "viewPos");
+    shader.locs[SHADER_LOC_MATRIX_MVP] = GetShaderLocation(shader, "mvp");
+    shader.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocationAttrib(shader, "instanceTransform");
+
+    // Set shader value: ambient light level
+    // without ambient light, all objects look dark
+    int ambientLoc = GetShaderLocation(shader, "ambient");
+    SetShaderValue(shader, ambientLoc, (float[4]){ 0.2f, 0.2f, 0.2f, 1.0f }, SHADER_UNIFORM_VEC4);
+
+    // Create one light
+    light = CreateLight(LIGHT_DIRECTIONAL, (Vector3){gridSize * spacing/2 ,60,gridSize * spacing/2}, Vector3Zero(), WHITE, shader);
+
+    // NOTE: We are assigning the intancing shader to material.shader
+    // to be used on mesh drawing with DrawMeshInstanced()
+    matInstances = LoadMaterialDefault();
+    matInstances.shader = shader;
+    matInstances.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
+
+    // GROUND SHADER
+    DrawGround();
+
 }
 
 void Runner::Update()
 {
     camera.Update();
+    float cameraPos[3] = { camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z };
+    SetShaderValue(shader, shader.locs[SHADER_LOC_VECTOR_VIEW], cameraPos, SHADER_UNIFORM_VEC3);
 
     // TOGGLES CURSOR
     if (IsKeyPressed(KEY_TAB)) {
@@ -110,5 +143,8 @@ void Runner::Draw() {
 
 void Runner::Shutdown() {
     // de-initialization
+    UnloadShader(shader);
+    UnloadModel(sphereModel);
+
     CloseWindow();  // closes window
 }

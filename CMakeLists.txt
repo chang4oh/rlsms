@@ -27,9 +27,16 @@ set(SOURCE_FILES
 # rlsms link executable, main.cpp
 add_executable(rlsms ${SOURCE_FILES})
 
+# copies resources/ folder into cmake-build-debug/resources
+add_custom_command(TARGET rlsms POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_SOURCE_DIR}/resources
+        $<TARGET_FILE_DIR:rlsms>/resources
+)
+
 # locates .hpp files
 # PRIVATE means header files only for target build
-target_include_directories(rlsms PRIVATE include)
+target_include_directories(rlsms PRIVATE include resources/shaders)
 
 # link libraries
 target_link_libraries(${PROJECT_NAME} raylib)
