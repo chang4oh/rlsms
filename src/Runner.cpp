@@ -79,7 +79,7 @@ void Runner::Initialize() {
     // there are many other texture maps e.g. roughness (surface), ambient (shadow), specular (shine), alpha (visibility)
     sphereModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
     // CREATE DRONE ON GRID
-    CreateDrones(44,10,10);
+    CreateDrones(totalDrones,totalDroneColumn,totalDroneRow);
 
     // load shader lighting_instancing.vs for multiple 3D objects, lighting.fs object react to light
     shader = LoadShader("resources/shaders/glsl330/lighting_instancing.vs", "resources/shaders/glsl330/lighting.fs");
@@ -112,6 +112,28 @@ void Runner::Initialize() {
 
 }
 
+void Runner::DrawDisplay() {
+    float gridWidth = 35;   // approx 3-4 col per character, 35 columns per line to represent 10 characters
+    int gridLines = 1;      // how many lines to represent
+    float gridHeight = 7 * gridLines;   // guaranteed 7 rows per line
+    float minHeight = 10;      // height of the display
+    float angle = 30.0f * DEG2RAD; // angle of the display, 0 is vertical, DEG2RAD is degree to radians
+
+    // columns - width
+    for (int j = 0; j < gridWidth + 1; j++) {
+        DrawLine3D({j*spacing, minHeight * spacing, 0},
+            {j * spacing, minHeight * spacing + gridHeight * spacing * cosf(angle), gridHeight * spacing * sinf(angle)},
+            WHITE);
+    }
+    // rows - height
+    for (int k = 0; k < gridHeight + 1; k++) {
+        float y = minHeight * spacing + k * spacing * cosf(angle);
+        float z = k * spacing * sinf(angle);
+        DrawLine3D({0, y, z}, {gridWidth * spacing, y, z}, WHITE);
+    }
+
+}
+
 void Runner::Update()
 {
     camera.Update();
@@ -129,6 +151,9 @@ void Runner::Update()
     if (IsKeyDown(KEY_Z)) lightPosition.y += 10.0f * GetFrameTime();
     if (IsKeyDown(KEY_C)) lightPosition.y -= 10.0f * GetFrameTime();
 
+    light.position = lightPosition;     // object gives actual light position
+    UpdateLightValues(shader, light);   // updates the light shader
+
     // DRONE PICKING
     HandlePicking();
 }
@@ -144,6 +169,7 @@ void Runner::Draw() {
 
         DrawSphere(lightPosition, 3, YELLOW);   // Sun light
         DrawGround();   // custom grid + square ground + adjusted position
+        DrawDisplay();
         DrawDrones();
 
     EndMode3D();    // END OF 3D UI

@@ -18,6 +18,7 @@ private:
         // Update
         // Draw
         void DrawGround();
+        void DrawDisplay();
         void HUD(); // Game loop && BeginDrawing() - EndDrawing()
 
 public:

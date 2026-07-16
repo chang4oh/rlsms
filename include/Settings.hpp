@@ -23,9 +23,12 @@ inline MyCamera camera;   // initialize camera
 inline bool tabPressed = false; // toggle cursor
 // DRONE
 inline std::vector<Drones> drones;  // array of struct drones
+inline int totalDrones = 100;
+inline int totalDroneRow = 10;
+inline int totalDroneColumn = 10;
 
 inline int slices = 6;        // sphere
-inline int gridSize = 20;
+inline int gridSize = 35;
 inline float radius = .25; // 1/6 of spacing
 inline float spacing = 1.5f;   // grid spacing, drone collision detection radius, drone radius
 inline Mesh sphereMesh = {};
