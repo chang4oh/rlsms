@@ -32,8 +32,11 @@ void Runner::HUD() {
     // 2D UI
     // (optional) place before 3D UI to have it appear behind 3D UI
     const char* currentFPS = TextFormat("FPS: %i", GetFPS());
-    DrawText(currentFPS, 10, 0, FONT_NORMAL, RAYWHITE);
+    DrawText(currentFPS, 10, 10, FONT_NORMAL, RAYWHITE);
     DrawText("SMS Builder | TAB to toggle cursor | Z/C Move Sun ", 10, 50, FONT_NORMAL, RAYWHITE);
+    DrawText(
+        TextFormat("Drone Count: %d | %d row by %d column", totalDrones, totalDroneRow, totalDroneColumn),
+        10, 90, FONT_NORMAL, RAYWHITE);
     if (rayCollision.hit) DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30))/2, (int)(WINDOW_HEIGHT*0.1f), 30, GREEN);
 }
 
