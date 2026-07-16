@@ -19,9 +19,8 @@ void Runner::Run() {
     // main game loop
     while (!WindowShouldClose()) {
         Update();
-
         BeginDrawing(); // set up canvas
-        Draw();
+            Draw();
         EndDrawing();
     }
     // de-initialize everything
@@ -116,11 +115,11 @@ void Runner::Initialize() {
 }
 
 void Runner::DrawDisplay() {
-    float gridWidth = 35;   // approx 3-4 col per character, 35 columns per line to represent 10 characters
-    int gridLines = 1;      // how many lines to represent
-    float gridHeight = 7 * gridLines;   // guaranteed 7 rows per line
-    float minHeight = 10 * spacing;      // height of the display
-    float angle = 45.0f * DEG2RAD; // angle of the display, 0 is vertical, DEG2RAD is degree to radians
+    // float gridWidth = 35;   // approx 3-4 col per character, 35 columns per line to represent 10 characters
+    // int gridLines = 1;      // how many lines to represent
+    // float gridHeight = 7 * gridLines;   // guaranteed 7 rows per line
+    // float minHeight = 10 * spacing;      // height of the display
+    // float angle = 45.0f * DEG2RAD; // angle of the display, 0 is vertical, DEG2RAD is degree to radians
 
     // x and y is like 2D vertical plane, but to add angle need z
     // columns
@@ -196,14 +195,17 @@ void Runner::Update()
 
     // DRONE PICKING
     HandlePicking();
+
+    // DRONE MOVING
+    MoveDrones();
 }
 
 
 
 void Runner::Draw() {
+
     // COLOR OF BACKGROUND
     ClearBackground(DARKGRAY);
-
     // 3D UI
     BeginMode3D(camera.GetCamera());    // ADD CAMERA
 

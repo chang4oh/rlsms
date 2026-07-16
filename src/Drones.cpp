@@ -54,7 +54,8 @@ void CreateDrones(int total, int colX, int rowZ)   // initialize drones
 
 void DrawDrones() {
     // 4x4 matrix,
-    std::vector<Matrix> allTransforms;  // stores transforms
+    // std::vector<Matrix> allTransforms;  // stores transforms
+    allTransforms.clear();  // clears previous transforms and prevent creating trails
     allTransforms.reserve(drones.size());
 
     for (Drones& drone : drones) {
@@ -72,4 +73,19 @@ void DrawDrones() {
     // allTransforms.data() - Matrix pointer used for individual spheres pos
     // allTransforms.size() - how many matrices in the array
     DrawMeshInstanced(sphereMesh, matInstances, allTransforms.data(), (int)allTransforms.size());
+}
+
+void MoveDrones() {
+
+    if (IsKeyDown(KEY_T)) {
+        for (Drones& drone : drones) {
+            drone.position.y += 10 * GetFrameTime();
+        }
+    }
+    else if (IsKeyDown(KEY_G)) {
+        for (Drones& drone : drones) {
+            drone.position.y -= 10 * GetFrameTime();
+        }
+    }
+
 }

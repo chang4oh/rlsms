@@ -9,10 +9,11 @@ typedef struct Drones    // each Drone struct will hold the position, size, and 
 {
     Vector3 position;
     bool selected;
+
 } Drones;
 
 void CreateDrones(int total, int colX, int rowZ);    // initializes drones
 void HandlePicking();   // allows drone selection
 void DrawDrones();      // draws drone model in 3D
-
+void MoveDrones();      // allows to move drones
 

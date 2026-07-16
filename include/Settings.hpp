@@ -33,6 +33,9 @@ inline float radius = .25; // 1/6 of spacing
 inline float spacing = 1.5f;   // grid spacing, drone collision detection radius, drone radius
 inline Mesh sphereMesh = {};
 inline Model sphereModel = {};
+
+inline std::vector<Matrix> allTransforms;  // stores transforms
+
 // DRONE PICKING
 inline Ray ray = { 0 };                    // Picking line ray
 inline RayCollision rayCollision;     // Ray collision hit info
@@ -44,3 +47,10 @@ inline Material matInstances;   // instances for drone
 
 // LIGHT
 inline Vector3 lightPosition = {gridSize * spacing/2 ,30,gridSize * spacing/2};
+
+// RUNNER :: DRAW DISPLAY
+inline float gridWidth = 35;   // approx 3-4 col per character, 35 columns per line to represent 10 characters
+inline int gridLines = 1;      // how many lines to represent
+inline float gridHeight = 7 * gridLines;   // guaranteed 7 rows per line
+inline float minHeight = 10 * spacing;      // height of the display
+inline float angle = 45.0f * DEG2RAD; // angle of the display, 0 is vertical, DEG2RAD is degree to radians
