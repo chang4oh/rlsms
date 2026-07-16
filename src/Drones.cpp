@@ -52,28 +52,23 @@ void CreateDrones(int total, int colX, int rowZ)   // initialize drones
 }
 
 void DrawDrones() {
-    std::vector<Matrix> unselectedTransforms;
-    std::vector<Matrix> selectedTransforms;
-    unselectedTransforms.reserve(drones.size());
+    // 4x4 matrix,
+    std::vector<Matrix> allTransforms;  // stores transforms
+    allTransforms.reserve(drones.size());
 
     for (Drones& drone : drones) {
         Matrix transform = MatrixTranslate(drone.position.x, drone.position.y, drone.position.z);
+        allTransforms.push_back(transform);
         if (drone.selected) {
-            selectedTransforms.push_back(transform);
-            DrawModelWires(sphereModel, drone.position, 3, GREEN); // rare (0-1 drones), fine as a loop
-        } else {
-            unselectedTransforms.push_back(transform);
-            DrawModelWires(sphereModel, drone.position, 3, RED); // rare (0-1 drones), fine as a loop
-
+            DrawModelWires(sphereModel, drone.position, 3, WHITE); // rare (0-1 drones), not instanced
         }
     }
 
-    if (!unselectedTransforms.empty()) {
-        matInstances.maps[MATERIAL_MAP_DIFFUSE].color = ORANGE;
-        DrawMeshInstanced(sphereMesh, matInstances, unselectedTransforms.data(), (int)unselectedTransforms.size());
-    }
-    if (!selectedTransforms.empty()) {
-        matInstances.maps[MATERIAL_MAP_DIFFUSE].color = GREEN;
-        DrawMeshInstanced(sphereMesh, matInstances, selectedTransforms.data(), (int)selectedTransforms.size());
-    }
+    matInstances.maps[MATERIAL_MAP_DIFFUSE].color = ORANGE; // drone color for instances
+    // sphereMesh - raw geometry
+    // material struct holds shader, maps (diffuse, specular, normal), float params[4] multiuse value
+    // matInstances - material used for shader e.g. color (diffuse)
+    // allTransforms.data() - Matrix pointer used for individual spheres pos
+    // allTransforms.size() - how many matrices in the array
+    DrawMeshInstanced(sphereMesh, matInstances, allTransforms.data(), (int)allTransforms.size());
 }
