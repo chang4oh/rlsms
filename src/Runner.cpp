@@ -119,21 +119,58 @@ void Runner::DrawDisplay() {
     float gridWidth = 35;   // approx 3-4 col per character, 35 columns per line to represent 10 characters
     int gridLines = 1;      // how many lines to represent
     float gridHeight = 7 * gridLines;   // guaranteed 7 rows per line
-    float minHeight = 10;      // height of the display
-    float angle = 30.0f * DEG2RAD; // angle of the display, 0 is vertical, DEG2RAD is degree to radians
+    float minHeight = 10 * spacing;      // height of the display
+    float angle = 45.0f * DEG2RAD; // angle of the display, 0 is vertical, DEG2RAD is degree to radians
 
-    // columns - width
-    for (int j = 0; j < gridWidth + 1; j++) {
-        DrawLine3D({j*spacing, minHeight * spacing, 0},
-            {j * spacing, minHeight * spacing + gridHeight * spacing * cosf(angle), gridHeight * spacing * sinf(angle)},
+    // x and y is like 2D vertical plane, but to add angle need z
+    // columns
+    for (int i = 0; i < gridWidth+1; i++) {
+        float length = spacing * gridHeight;
+        float topY = minHeight + length * cos(angle);
+        float topZ = length * sin(angle);
+
+        DrawLine3D(
+            {spacing * i, minHeight, 0},
+            {spacing * i, topY, topZ},
             WHITE);
     }
-    // rows - height
-    for (int k = 0; k < gridHeight + 1; k++) {
-        float y = minHeight * spacing + k * spacing * cosf(angle);
-        float z = k * spacing * sinf(angle);
-        DrawLine3D({0, y, z}, {gridWidth * spacing, y, z}, WHITE);
+    // rows
+    for (int j = 0; j < gridHeight+1; j++) {
+        float length = spacing * j; // how high up
+        float rowY = minHeight + length * cos(angle);
+        float rowZ = length * sin(angle);
+
+        DrawLine3D(
+            {0, rowY, rowZ},
+            {gridWidth * spacing, rowY, rowZ},
+            WHITE);
     }
+
+    // e.g. on an 30 deg angle on a vertical plane
+    // the adjacent to that angle is Y
+    // CAH - cosine for Y
+    // opposite side to that angle is X
+    // SOH - sine for Z
+    // nothing happens on X on an angle
+
+
+    // // columns
+    // for (int i = 0; i < gridWidth+1; i++) {
+    //     DrawLine3D(
+    //         {spacing * i, minHeight, 0},
+    //         {spacing * i, minHeight + spacing * gridHeight, 0},
+    //         WHITE);
+    // }
+    // // rows
+    // for (int j = 0; j < gridHeight+1; j++) {
+    //     DrawLine3D(
+    //         {0, minHeight + spacing * j, 0},
+    //         {gridWidth*spacing, minHeight + spacing * j, 0},
+    //         WHITE);
+    // }
+
+    // DrawLine3D({}, {}, WHITE);
+
 
 }
 
