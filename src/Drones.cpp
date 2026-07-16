@@ -32,6 +32,7 @@ void HandlePicking()    // allows picking drone
 void CreateDrones(int total, int colX, int rowZ)   // initialize drones
 {
     drones.clear(); // clears vector memory
+    drones.reserve(total);  // reserves drone memory to this capacity
     int count = 0;  // set drone count to 0
     // x and z follows by each grid which is spacing * index
     // x and z has spacing / 2 to offset onto center of cell
