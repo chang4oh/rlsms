@@ -6,11 +6,11 @@
 #pragma once
 #include "raylib.h" // for Camera3D
 
-class CameraControl {
+class MyCamera {
 private:
     Camera3D camera;    // 3D camera struct
 public:
-    CameraControl(); // constructor - initializer
+    MyCamera(); // constructor - initializer
 
     void Update();  // update camera
 

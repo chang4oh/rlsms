@@ -20,7 +20,7 @@ FetchContent_MakeAvailable(raylib)
 set(SOURCE_FILES
         main.cpp
         src/Runner.cpp
-        src/CameraControl.cpp
+        src/MyCamera.cpp
         src/Drones.cpp
 
 )

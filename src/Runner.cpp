@@ -33,7 +33,7 @@ void Runner::HUD() {
     // (optional) place before 3D UI to have it appear behind 3D UI
     const char* currentFPS = TextFormat("FPS: %i", GetFPS());
     DrawText(currentFPS, 10, 0, FONT_NORMAL, RAYWHITE);
-    DrawText("SMS Builder | TAB to toggle cursor ", 10, 50, FONT_NORMAL, RAYWHITE);
+    DrawText("SMS Builder | TAB to toggle cursor | Z/C Move Sun ", 10, 50, FONT_NORMAL, RAYWHITE);
     if (rayCollision.hit) DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30))/2, (int)(WINDOW_HEIGHT*0.1f), 30, GREEN);
 }
 
@@ -81,29 +81,33 @@ void Runner::Initialize() {
     // CREATE DRONE ON GRID
     CreateDrones(44,10,10);
 
-    // Uniforms in Raylib are global variables used in custom GLSL Shaders
-    // Load lighting shader
+    // load shader lighting_instancing.vs for multiple 3D objects, lighting.fs object react to light
     shader = LoadShader("resources/shaders/glsl330/lighting_instancing.vs", "resources/shaders/glsl330/lighting.fs");
-    // Get shader locations
+    // Store Camera Position Location
     shader.locs[SHADER_LOC_VECTOR_VIEW] = GetShaderLocation(shader, "viewPos");
+    // Store Model-View-Projection Matrix convert 3D world coordinates into 2D screen coordinates to view
     shader.locs[SHADER_LOC_MATRIX_MVP] = GetShaderLocation(shader, "mvp");
+    // Store Instancing Matrix Location
+    // this looks up attribute (value that change), not a uniform (const)
     shader.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocationAttrib(shader, "instanceTransform");
-
-    // Set shader value: ambient light level
-    // without ambient light, all objects look dark
+    // ambientLoc uses CPU, access "ambient" from GPU
+    // ambient light gives light to entire space
     int ambientLoc = GetShaderLocation(shader, "ambient");
+    // Set shader uniform value
+    // target shader, location of the uniform variable, RGBA color being passed, send data as Vector4
     SetShaderValue(shader, ambientLoc, (float[4]){ 0.2f, 0.2f, 0.2f, 1.0f }, SHADER_UNIFORM_VEC4);
 
-    // Create one light
-    light = CreateLight(LIGHT_DIRECTIONAL, (Vector3){gridSize * spacing/2 ,60,gridSize * spacing/2}, Vector3Zero(), WHITE, shader);
+    // from rlights.h to create light
+    // light type, light position, light target, {0,0,0}, light color, shader
+    light = CreateLight(LIGHT_DIRECTIONAL, lightPosition, Vector3Zero(), WHITE, shader);
 
-    // NOTE: We are assigning the intancing shader to material.shader
-    // to be used on mesh drawing with DrawMeshInstanced()
-    matInstances = LoadMaterialDefault();
-    matInstances.shader = shader;
-    matInstances.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
+    // inline Material matInstances;   // instances for drone
+    // material struct holds shader, maps (diffuse, specular, normal), float params[4] multiuse value
+    matInstances = LoadMaterialDefault(); // default base material
+    matInstances.shader = shader; // bind material to shader
+    matInstances.maps[MATERIAL_MAP_DIFFUSE].color = WHITE; // base tint color
 
-    // GROUND SHADER
+    // Draw Ground
     DrawGround();
 
 }
@@ -121,6 +125,11 @@ void Runner::Update()
         else DisableCursor(); // Hides and disables cursor
     }
 
+    // MOVE SUN
+    if (IsKeyDown(KEY_Z)) lightPosition.y += 10.0f * GetFrameTime();
+    if (IsKeyDown(KEY_C)) lightPosition.y -= 10.0f * GetFrameTime();
+
+    // DRONE PICKING
     HandlePicking();
 }
 
@@ -133,6 +142,7 @@ void Runner::Draw() {
     // 3D UI
     BeginMode3D(camera.GetCamera());    // ADD CAMERA
 
+        DrawSphere(lightPosition, 3, YELLOW);   // Sun light
         DrawGround();   // custom grid + square ground + adjusted position
         DrawDrones();
 

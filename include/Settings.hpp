@@ -7,20 +7,19 @@
 
 #pragma once    // header file included only once
 #include <vector>
-#include "CameraControl.hpp"
+#include "MyCamera.hpp"
 #include "Drones.hpp"
 #include "raylib.h"
 #include "rlights.h"    // access to light, CreateLight(), UpdateLightValues()
+// constexpr is automatically inline; inline prevents multiple defined error
 
 
-
-
-constexpr int FONT_NORMAL  = 50;    // normal font size
+// WINDOW
+constexpr int FONT_NORMAL  = 32;    // normal font size
 constexpr int WINDOW_WIDTH = 1600;  // initial window width
 constexpr int WINDOW_HEIGHT = 900;  // initial window height
-// constexpr is automatically inline; inline prevents multiple defined error
 // CAMERA
-inline CameraControl camera;   // initialize camera
+inline MyCamera camera;   // initialize camera
 inline bool tabPressed = false; // toggle cursor
 // DRONE
 inline std::vector<Drones> drones;  // array of struct drones
@@ -31,13 +30,14 @@ inline float radius = .25; // 1/6 of spacing
 inline float spacing = 1.5f;   // grid spacing, drone collision detection radius, drone radius
 inline Mesh sphereMesh = {};
 inline Model sphereModel = {};
-// Picking
+// DRONE PICKING
 inline Ray ray = { 0 };                    // Picking line ray
 inline RayCollision rayCollision;     // Ray collision hit info
-// END DRONE
 
 // SHADER
 inline Shader shader;   // shader for drone
 inline Light light; // create light
 inline Material matInstances;   // instances for drone
 
+// LIGHT
+inline Vector3 lightPosition = {gridSize * spacing/2 ,30,gridSize * spacing/2};
