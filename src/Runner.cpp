@@ -33,9 +33,16 @@ void Runner::HUD() {
     const char* currentFPS = TextFormat("FPS: %i", GetFPS());
     DrawText(currentFPS, 10, 10, FONT_NORMAL, RAYWHITE);
     DrawText("SMS Builder | TAB to toggle cursor | Z/C Move Sun ", 10, 50, FONT_NORMAL, RAYWHITE);
-    DrawText(
-        TextFormat("Drone Count: %d | %d row by %d column", totalDrones, totalDroneRow, totalDroneColumn),
-        10, 90, FONT_NORMAL, RAYWHITE);
+    DrawText("R/F X-axis rotate | T/G Move Drone", 10, 90, FONT_NORMAL, RAYWHITE);DrawText(
+    TextFormat("Drone Count: %d | %d row by %d column | Cam Pos X: %.2f, Y: %.2f, Z: %.2f | Cam Target X: %.2f, Y: %.2f, Z: %.2f",
+        totalDrones, totalDroneRow, totalDroneColumn,
+        camera.GetCamera().position.x,
+        camera.GetCamera().position.y,
+        camera.GetCamera().position.z,
+        camera.GetCamera().target.x,
+        camera.GetCamera().target.y,
+        camera.GetCamera().target.z),
+    10, 130, FONT_NORMAL, RAYWHITE);
     if (rayCollision.hit) DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30))/2, (int)(WINDOW_HEIGHT*0.1f), 30, GREEN);
 }
 
@@ -197,8 +204,32 @@ void Runner::Update()
     HandlePicking();
 
     // DRONE MOVING
-    MoveDrones();
+    MoveDrones();   // T up, G down
+
+    // MOVE DISPLAY GRID
+    // MOVE BY X-axis
+    if (IsKeyDown(KEY_R)) angle += 1 * GetFrameTime();
+    if (IsKeyDown(KEY_F)) angle -= 1 * GetFrameTime();
+
+    // TOGGLE FULL SCREEN
+    if (IsKeyPressed(KEY_F11)) {
+        toggle = !toggle;
+        int monitor = GetCurrentMonitor();
+        int screenWidth = GetMonitorWidth(monitor);
+        int screenHeight = GetMonitorHeight(monitor);
+        int windowWidth = GetMonitorWidth(monitor);
+        int windowHeight = GetMonitorHeight(monitor);
+        if (toggle) {
+            SetWindowSize(screenWidth, screenHeight);
+        } else {
+            SetWindowSize(windowWidth, windowHeight);
+        }
+
+    }
+
+
 }
+
 
 
 

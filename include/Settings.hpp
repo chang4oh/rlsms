@@ -16,8 +16,8 @@
 
 // WINDOW
 constexpr int FONT_NORMAL  = 32;    // normal font size
-constexpr int WINDOW_WIDTH = 1600;  // initial window width
-constexpr int WINDOW_HEIGHT = 900;  // initial window height
+constexpr int WINDOW_WIDTH = 1920;  // initial window width
+constexpr int WINDOW_HEIGHT = 1080;  // initial window height
 // CAMERA
 inline MyCamera camera;   // initialize camera
 inline bool tabPressed = false; // toggle cursor
@@ -50,7 +50,10 @@ inline Vector3 lightPosition = {gridSize * spacing/2 ,30,gridSize * spacing/2};
 
 // RUNNER :: DRAW DISPLAY
 inline float gridWidth = 35;   // approx 3-4 col per character, 35 columns per line to represent 10 characters
-inline int gridLines = 1;      // how many lines to represent
+inline int gridLines = 3;      // how many lines to represent
 inline float gridHeight = 7 * gridLines;   // guaranteed 7 rows per line
 inline float minHeight = 10 * spacing;      // height of the display
 inline float angle = 45.0f * DEG2RAD; // angle of the display, 0 is vertical, DEG2RAD is degree to radians
+
+// Toggle Display
+inline bool toggle = false;
