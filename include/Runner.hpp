@@ -31,7 +31,7 @@ private:
         void HUD(); // Game loop && BeginDrawing() - EndDrawing()
 
         std::vector<FontPixel> fontData;
-        std::string displayText = "";
+        std::string displayText;
         void LoadFontData();
         void AssignDroneTargets();
 

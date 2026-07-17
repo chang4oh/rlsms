@@ -21,7 +21,8 @@ MyCamera::MyCamera()
 
 void MyCamera::Update() // Update the camera in free mode (handles mouse/keyboard inputs)
 {
-    UpdateCamera(&camera, CAMERA_FREE); // Update camera position for selected mode
+    // UpdateCamera(&camera, CAMERA_FREE); // Update camera position for selected mode
+    // comment the below code to have fixed view
     // CAMERA_ORBITAL | CAMERA_FIRST_PERSON | CAMERA_THIRD_PERSON | CAMERA_CUSTOM | CAMERA_FREE
 }
 

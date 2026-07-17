@@ -77,15 +77,23 @@ void DrawDrones() {
 
 void MoveDrones() {
 
-    if (IsKeyDown(KEY_T)) {
-        for (Drones& drone : drones) {
-            drone.position.y += 10 * GetFrameTime();
-        }
+    float speed = 2.5f * GetFrameTime(); // Adjust 2.5f to make them fly faster or slower
+
+    for (int i = 0; i < totalDrones; i++) {
+        drones[i].position.x = Lerp(drones[i].position.x, drones[i].targetPosition.x, speed);
+        drones[i].position.y = Lerp(drones[i].position.y, drones[i].targetPosition.y, speed);
+        drones[i].position.z = Lerp(drones[i].position.z, drones[i].targetPosition.z, speed);
     }
-    else if (IsKeyDown(KEY_G)) {
-        for (Drones& drone : drones) {
-            drone.position.y -= 10 * GetFrameTime();
-        }
-    }
+
+    // if (IsKeyDown(KEY_T)) {
+    //     for (Drones& drone : drones) {
+    //         drone.position.y += 10 * GetFrameTime();
+    //     }
+    // }
+    // else if (IsKeyDown(KEY_G)) {
+    //     for (Drones& drone : drones) {
+    //         drone.position.y -= 10 * GetFrameTime();
+    //     }
+    // }
 
 }

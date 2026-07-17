@@ -57,3 +57,6 @@ inline float angle = 45.0f * DEG2RAD; // angle of the display, 0 is vertical, DE
 
 // Toggle Display
 inline bool toggle = false;
+
+// WRITE
+inline bool toggleWrite;

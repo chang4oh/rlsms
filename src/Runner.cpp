@@ -11,6 +11,8 @@
 #include "Settings.hpp" // pulls in rlights.h can't include again, windows setting
 #include "Runner.hpp"   // this file's header
 #include "Drones.hpp"   // config drones
+#include <fstream>  // file stream   ifstream|ofstream|fstream
+#include <sstream>  // string stream stringstream|istringstream|ostringstream
 
 void Runner::Run() {
 
@@ -86,36 +88,84 @@ void Runner::Update()
     float cameraPos[3] = { camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z };
     SetShaderValue(shader, shader.locs[SHADER_LOC_VECTOR_VIEW], cameraPos, SHADER_UNIFORM_VEC3);
 
-    // TOGGLES CURSOR
-    if (IsKeyPressed(KEY_TAB)) {
-        tabPressed = !tabPressed;
-        if (tabPressed) EnableCursor();
-        else DisableCursor(); // Hides and disables cursor
+    if (IsKeyPressed(KEY_F1))
+        toggleWrite = !toggleWrite;
+    if (toggleWrite) {
+        // DRONE TEXT
+        int key = GetCharPressed();
+        bool textChanged = false;
+
+        // Read all characters pressed this frame
+        while (key > 0) {
+            if ((key >= 32) && (key <= 125)) { // Valid ASCII characters
+                displayText += (char)key;
+                textChanged = true;
+            }
+            key = GetCharPressed();
+        }
+
+        // Handle Backspace
+        static float backspaceTimer = 0.0f;
+        static float backspaceDelay = 0.1f; // Initial delay in seconds before repeating
+
+        if (IsKeyPressed(KEY_BACKSPACE) && !displayText.empty())
+        {
+            displayText.pop_back();
+        }
+        if (IsKeyDown(KEY_BACKSPACE))
+        {
+            backspaceTimer += GetFrameTime();
+
+            if (backspaceTimer >= backspaceDelay)
+            {
+                if (!displayText.empty())
+                    displayText.pop_back();
+
+                backspaceTimer = 0;
+            }
+        }
+        else
+        {
+            backspaceTimer = 0;
+        }
+
+        // If the text changed, recalculate where the drones should fly
+        if (textChanged) {
+            AssignDroneTargets();
+        }
+    } else {
+        // TOGGLES CURSOR
+        if (IsKeyPressed(KEY_TAB)) {
+            tabPressed = !tabPressed;
+            if (tabPressed) EnableCursor();
+            else DisableCursor(); // Hides and disables cursor
+        }
+
+        // MOVE SUN
+        if (IsKeyDown(KEY_Y)) lightPosition.y += 10.0f * GetFrameTime();
+        if (IsKeyDown(KEY_H)) lightPosition.y -= 10.0f * GetFrameTime();
+
+        light.position = lightPosition;     // object gives actual light position
+        UpdateLightValues(shader, light);   // updates the light shader
+
+        // DRONE PICKING
+        HandlePicking();
+
+        // DRONE MOVING
+        MoveDrones();   // T up, G down
+
+        // MOVE DISPLAY GRID
+        // MOVE BY X-axis
+        if (IsKeyDown(KEY_R)) angle += 1 * GetFrameTime();
+        if (IsKeyDown(KEY_F)) angle -= 1 * GetFrameTime();
+
+        // TOGGLE FULL SCREEN, library function
+        if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
+
     }
 
-    // MOVE SUN
-    if (IsKeyDown(KEY_Y)) lightPosition.y += 10.0f * GetFrameTime();
-    if (IsKeyDown(KEY_H)) lightPosition.y -= 10.0f * GetFrameTime();
 
-    light.position = lightPosition;     // object gives actual light position
-    UpdateLightValues(shader, light);   // updates the light shader
 
-    // DRONE PICKING
-    HandlePicking();
-
-    // DRONE MOVING
-    MoveDrones();   // T up, G down
-
-    // MOVE DISPLAY GRID
-    // MOVE BY X-axis
-    if (IsKeyDown(KEY_R)) angle += 1 * GetFrameTime();
-    if (IsKeyDown(KEY_F)) angle -= 1 * GetFrameTime();
-
-    // TOGGLE FULL SCREEN
-    if (IsKeyPressed(KEY_F11))
-    {
-        ToggleFullscreen();
-    }
 
 
 }
@@ -155,7 +205,7 @@ void Runner::HUD() {
     // (optional) place before 3D UI to have it appear behind 3D UI
     const char* currentFPS = TextFormat("FPS: %i", GetFPS());
     DrawText(currentFPS, 10, 10, FONT_NORMAL, RAYWHITE);
-    DrawText("SMS Builder | TAB to toggle cursor | F11 to Fullscreen", 10, 50, FONT_NORMAL, RAYWHITE);
+    DrawText("SMS Builder | TAB to hide cursor | F11 to Fullscreen | F1 to Write Mode", 10, 50, FONT_NORMAL, RAYWHITE);
     DrawText("R/F X-axis rotate | T/G Move Drone | Y/H Move Sun ", 10, 90, FONT_NORMAL, RAYWHITE);DrawText(
     TextFormat("Drone Count: %d | %d row by %d column | Cam Pos X: %.2f, Y: %.2f, Z: %.2f | Cam Target X: %.2f, Y: %.2f, Z: %.2f",
         totalDrones, totalDroneRow, totalDroneColumn,
@@ -166,6 +216,7 @@ void Runner::HUD() {
         camera.GetCamera().target.y,
         camera.GetCamera().target.z),
     10, 130, FONT_NORMAL, RAYWHITE);
+    DrawText(TextFormat("Mode: %s | Display Text: %s", toggleWrite? "Write" : "No Write", displayText.c_str()), 10, 170, FONT_NORMAL, GREEN);
     if (rayCollision.hit) DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30))/2, (int)(WINDOW_HEIGHT*0.1f), 30, GREEN);
 }
 
@@ -251,11 +302,6 @@ void Runner::DrawDisplay() {
 
 }
 
-
-
-#include <fstream>
-#include <sstream>
-
 void Runner::LoadFontData() {
     std::ifstream file("drone_font_clean.csv");
     std::string line;
@@ -280,3 +326,44 @@ void Runner::LoadFontData() {
         fontData.push_back(pixel);
     }
 }
+
+void Runner::AssignDroneTargets() {
+    int activeDroneCount = 0;
+    int currentColumnOffset = 0;
+    int characterWidth = 4; // 3 columns per character + 1 column spacing
+
+    // 1. Loop through typed characters
+    for (char c : displayText) {
+
+        // 2. Find matching pixels in the CSV data
+        for (const auto& pixel : fontData) {
+            if (pixel.character == c && pixel.droneOn) {
+
+                if (activeDroneCount < totalDrones) {
+                    // Calculate target based on DrawDisplay math
+                    // We invert the Y row so index 0 is at the top of the display
+                    float invertedRow = gridHeight - pixel.rowIndex;
+                    float length = spacing * invertedRow;
+
+                    // Apply your display angle math
+                    float targetX = spacing * (currentColumnOffset + pixel.colIndex);
+                    float targetY = minHeight + length * cos(angle);
+                    float targetZ = length * sin(angle);
+
+                    // Assign to drone
+                    drones[activeDroneCount].targetPosition = {targetX, targetY, targetZ};
+                    activeDroneCount++;
+                }
+            }
+        }
+        // Shift over for the next letter
+        currentColumnOffset += characterWidth;
+    }
+
+    // 3. Send unused drones back to the ground
+    for (int i = activeDroneCount; i < totalDrones; i++) {
+        // Example: line them up on the ground behind the display
+        drones[i].targetPosition = { (float)(i * (spacing/2)), 0.0f, -5.0f };
+    }
+}
+

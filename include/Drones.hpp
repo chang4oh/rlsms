@@ -8,6 +8,7 @@
 typedef struct Drones    // each Drone struct will hold the position, size, and color
 {
     Vector3 position;
+    Vector3 targetPosition;
     bool selected;
 
 } Drones;
