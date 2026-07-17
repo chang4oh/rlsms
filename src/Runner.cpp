@@ -27,47 +27,6 @@ void Runner::Run() {
     Shutdown();
 }
 
-void Runner::HUD() {
-    // 2D UI
-    // (optional) place before 3D UI to have it appear behind 3D UI
-    const char* currentFPS = TextFormat("FPS: %i", GetFPS());
-    DrawText(currentFPS, 10, 10, FONT_NORMAL, RAYWHITE);
-    DrawText("SMS Builder | TAB to toggle cursor | Z/C Move Sun ", 10, 50, FONT_NORMAL, RAYWHITE);
-    DrawText("R/F X-axis rotate | T/G Move Drone", 10, 90, FONT_NORMAL, RAYWHITE);DrawText(
-    TextFormat("Drone Count: %d | %d row by %d column | Cam Pos X: %.2f, Y: %.2f, Z: %.2f | Cam Target X: %.2f, Y: %.2f, Z: %.2f",
-        totalDrones, totalDroneRow, totalDroneColumn,
-        camera.GetCamera().position.x,
-        camera.GetCamera().position.y,
-        camera.GetCamera().position.z,
-        camera.GetCamera().target.x,
-        camera.GetCamera().target.y,
-        camera.GetCamera().target.z),
-    10, 130, FONT_NORMAL, RAYWHITE);
-    if (rayCollision.hit) DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30))/2, (int)(WINDOW_HEIGHT*0.1f), 30, GREEN);
-}
-
-void Runner::DrawGround() {
-    // Draw a plane, centerPos meaning pos at center of plane,
-    // so half - half are neg and pos
-    // -0.01 on y to prevent DrawPlane and DrawGrid collisions
-
-    // centerPos is now starting from 0,0,0 as the bottomright starting point
-    // because centerPos, is center by default, I moved the center to bottomright
-
-    // DRAWPLANE and CUSTOM DRAWGRID
-    DrawPlane({gridSize * spacing/2 ,-0.01,gridSize * spacing/2}, {gridSize * spacing,gridSize * spacing}, DARKGREEN);
-    // DrawModel(groundModel, {gridSize * spacing/2 ,-0.01,gridSize * spacing/2}, 1.0f, WHITE); // if using shader
-
-
-    // DrawGrid(gridSize, spacing);
-    // The problem with DrawGrid is that by default has centerPos
-    // However, I have moved the centerPos to bottom right vertex
-    // the only way I could modify DrawGrid is by creating Custom Grid
-    for (int j = 0; j < gridSize + 1; j++) {
-        DrawLine3D({j*spacing, 0, 0}, {j*spacing, 0, gridSize*spacing}, WHITE);
-        DrawLine3D({0, 0, j*spacing}, {gridSize*spacing, 0, j*spacing}, WHITE);
-    }
-}
 
 void Runner::Initialize() {
     // flags
@@ -119,6 +78,118 @@ void Runner::Initialize() {
     // Draw Ground
     DrawGround();
 
+}
+
+void Runner::Update()
+{
+    camera.Update();
+    float cameraPos[3] = { camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z };
+    SetShaderValue(shader, shader.locs[SHADER_LOC_VECTOR_VIEW], cameraPos, SHADER_UNIFORM_VEC3);
+
+    // TOGGLES CURSOR
+    if (IsKeyPressed(KEY_TAB)) {
+        tabPressed = !tabPressed;
+        if (tabPressed) EnableCursor();
+        else DisableCursor(); // Hides and disables cursor
+    }
+
+    // MOVE SUN
+    if (IsKeyDown(KEY_Y)) lightPosition.y += 10.0f * GetFrameTime();
+    if (IsKeyDown(KEY_H)) lightPosition.y -= 10.0f * GetFrameTime();
+
+    light.position = lightPosition;     // object gives actual light position
+    UpdateLightValues(shader, light);   // updates the light shader
+
+    // DRONE PICKING
+    HandlePicking();
+
+    // DRONE MOVING
+    MoveDrones();   // T up, G down
+
+    // MOVE DISPLAY GRID
+    // MOVE BY X-axis
+    if (IsKeyDown(KEY_R)) angle += 1 * GetFrameTime();
+    if (IsKeyDown(KEY_F)) angle -= 1 * GetFrameTime();
+
+    // TOGGLE FULL SCREEN
+    if (IsKeyPressed(KEY_F11))
+    {
+        ToggleFullscreen();
+    }
+
+
+}
+
+void Runner::Draw() {
+
+    // COLOR OF BACKGROUND
+    ClearBackground(DARKGRAY);
+    // 3D UI
+    BeginMode3D(camera.GetCamera());    // ADD CAMERA
+
+    DrawSphere(lightPosition, 3, YELLOW);   // Sun light
+    DrawGround();   // custom grid + square ground + adjusted position
+    DrawDisplay();
+    DrawDrones();
+
+    EndMode3D();    // END OF 3D UI
+
+    HUD();
+}
+
+void Runner::Shutdown() {
+    // de-initialization
+    UnloadShader(shader);
+    UnloadModel(sphereModel);
+
+    CloseWindow();  // closes window
+}
+
+/*
+     *
+     ***************** Other Methods ******************
+     *
+*/
+void Runner::HUD() {
+    // 2D UI
+    // (optional) place before 3D UI to have it appear behind 3D UI
+    const char* currentFPS = TextFormat("FPS: %i", GetFPS());
+    DrawText(currentFPS, 10, 10, FONT_NORMAL, RAYWHITE);
+    DrawText("SMS Builder | TAB to toggle cursor | F11 to Fullscreen", 10, 50, FONT_NORMAL, RAYWHITE);
+    DrawText("R/F X-axis rotate | T/G Move Drone | Y/H Move Sun ", 10, 90, FONT_NORMAL, RAYWHITE);DrawText(
+    TextFormat("Drone Count: %d | %d row by %d column | Cam Pos X: %.2f, Y: %.2f, Z: %.2f | Cam Target X: %.2f, Y: %.2f, Z: %.2f",
+        totalDrones, totalDroneRow, totalDroneColumn,
+        camera.GetCamera().position.x,
+        camera.GetCamera().position.y,
+        camera.GetCamera().position.z,
+        camera.GetCamera().target.x,
+        camera.GetCamera().target.y,
+        camera.GetCamera().target.z),
+    10, 130, FONT_NORMAL, RAYWHITE);
+    if (rayCollision.hit) DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30))/2, (int)(WINDOW_HEIGHT*0.1f), 30, GREEN);
+}
+
+void Runner::DrawGround() {
+    // Draw a plane, centerPos meaning pos at center of plane,
+    // so half - half are neg and pos
+    // -0.01 on y to prevent DrawPlane and DrawGrid collisions
+
+    // centerPos is now starting from 0,0,0 as the bottomright starting point
+    // because centerPos, is center by default, I moved the center to bottomright
+
+    // DRAWPLANE and CUSTOM DRAWGRID
+    DrawPlane({gridSize * spacing/2 ,-0.01,gridSize * spacing/2}, {gridSize * spacing,gridSize * spacing}, DARKGREEN);
+    // DrawModel(groundModel, {gridSize * spacing/2 ,-0.01,gridSize * spacing/2}, 1.0f, WHITE); // if using shader
+
+
+    // DrawGrid(gridSize, spacing);
+    // The problem with DrawGrid is that by default has centerPos
+    // However, I have moved the centerPos to bottom right vertex
+    // the only way I could modify DrawGrid is by creating Custom Grid
+    for (int j = 0; j < gridSize + 1; j++) {
+        DrawLine3D({j*spacing, 0, 0}, {j*spacing, 0, gridSize*spacing}, WHITE);
+        DrawLine3D({0, 0, j*spacing}, {gridSize*spacing, 0, j*spacing}, WHITE);
+    }
 }
 
 void Runner::DrawDisplay() {
@@ -180,80 +251,32 @@ void Runner::DrawDisplay() {
 
 }
 
-void Runner::Update()
-{
-    camera.Update();
-    float cameraPos[3] = { camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z };
-    SetShaderValue(shader, shader.locs[SHADER_LOC_VECTOR_VIEW], cameraPos, SHADER_UNIFORM_VEC3);
 
-    // TOGGLES CURSOR
-    if (IsKeyPressed(KEY_TAB)) {
-        tabPressed = !tabPressed;
-        if (tabPressed) EnableCursor();
-        else DisableCursor(); // Hides and disables cursor
-    }
 
-    // MOVE SUN
-    if (IsKeyDown(KEY_Z)) lightPosition.y += 10.0f * GetFrameTime();
-    if (IsKeyDown(KEY_C)) lightPosition.y -= 10.0f * GetFrameTime();
+#include <fstream>
+#include <sstream>
 
-    light.position = lightPosition;     // object gives actual light position
-    UpdateLightValues(shader, light);   // updates the light shader
+void Runner::LoadFontData() {
+    std::ifstream file("drone_font_clean.csv");
+    std::string line;
 
-    // DRONE PICKING
-    HandlePicking();
+    // Skip the header line
+    std::getline(file, line);
 
-    // DRONE MOVING
-    MoveDrones();   // T up, G down
+    while (std::getline(file, line)) {
+        std::stringstream ss(line);
+        std::string token;
+        FontPixel pixel;
 
-    // MOVE DISPLAY GRID
-    // MOVE BY X-axis
-    if (IsKeyDown(KEY_R)) angle += 1 * GetFrameTime();
-    if (IsKeyDown(KEY_F)) angle -= 1 * GetFrameTime();
-
-    // TOGGLE FULL SCREEN
-    if (IsKeyPressed(KEY_F11)) {
-        toggle = !toggle;
-        int monitor = GetCurrentMonitor();
-        int screenWidth = GetMonitorWidth(monitor);
-        int screenHeight = GetMonitorHeight(monitor);
-        int windowWidth = GetMonitorWidth(monitor);
-        int windowHeight = GetMonitorHeight(monitor);
-        if (toggle) {
-            SetWindowSize(screenWidth, screenHeight);
-        } else {
-            SetWindowSize(windowWidth, windowHeight);
+        // CSV Format: font, character, char_code, rows, cols, row_index, col_index, value, drone_on
+        int col = 0;
+        while (std::getline(ss, token, ',')) {
+            if (col == 1) pixel.character = token[0];
+            if (col == 5) pixel.rowIndex = std::stoi(token);
+            if (col == 6) pixel.colIndex = std::stoi(token);
+            if (col == 8) pixel.droneOn = (token == "True" || token == "1");
+            col++;
         }
-
+        fontData.push_back(pixel);
     }
-
-
-}
-
-
-
-
-void Runner::Draw() {
-
-    // COLOR OF BACKGROUND
-    ClearBackground(DARKGRAY);
-    // 3D UI
-    BeginMode3D(camera.GetCamera());    // ADD CAMERA
-
-        DrawSphere(lightPosition, 3, YELLOW);   // Sun light
-        DrawGround();   // custom grid + square ground + adjusted position
-        DrawDisplay();
-        DrawDrones();
-
-    EndMode3D();    // END OF 3D UI
-
-    HUD();
-}
-
-void Runner::Shutdown() {
-    // de-initialization
-    UnloadShader(shader);
-    UnloadModel(sphereModel);
-
-    CloseWindow();  // closes window
 }

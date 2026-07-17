@@ -5,6 +5,15 @@
  */
 #pragma once
 
+#include <vector>
+#include <string>
+
+struct FontPixel {
+        char character;
+        int rowIndex;
+        int colIndex;
+        bool droneOn;
+};
 
 class Runner
 {
@@ -20,6 +29,11 @@ private:
         void DrawGround();
         void DrawDisplay();
         void HUD(); // Game loop && BeginDrawing() - EndDrawing()
+
+        std::vector<FontPixel> fontData;
+        std::string displayText = "";
+        void LoadFontData();
+        void AssignDroneTargets();
 
 public:
         void Run();
