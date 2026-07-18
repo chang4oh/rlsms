@@ -44,7 +44,7 @@ void CreateDrones(int total, int colX, int rowZ)   // initialize drones
             if (count > total)  return; // total count met
             Drones drone { // drone struct initiated
                 {(x * spacing) + (spacing / 2),radius,(z * spacing) + (spacing / 2)},
-                false
+                {(x * spacing) + (spacing / 2),radius,(z * spacing) + (spacing / 2)}, false
             };
             drones.push_back(drone);    // add the drone struct to drones vector array
             count++;    // increase count
@@ -77,23 +77,24 @@ void DrawDrones() {
 
 void MoveDrones() {
 
-    float speed = 2.5f * GetFrameTime(); // Adjust 2.5f to make them fly faster or slower
+    if (IsKeyDown(KEY_T)) {
+        for (Drones& drone : drones) {
+            drone.position.y += 10 * GetFrameTime();
+        }
+    }
+    else if (IsKeyDown(KEY_G)) {
+        for (Drones& drone : drones) {
+            drone.position.y -= 10 * GetFrameTime();
+        }
+    }
+}
 
+void AnimateDrones() {
+    float speed = 2.5f * GetFrameTime();
     for (int i = 0; i < totalDrones; i++) {
+
         drones[i].position.x = Lerp(drones[i].position.x, drones[i].targetPosition.x, speed);
         drones[i].position.y = Lerp(drones[i].position.y, drones[i].targetPosition.y, speed);
         drones[i].position.z = Lerp(drones[i].position.z, drones[i].targetPosition.z, speed);
     }
-
-    // if (IsKeyDown(KEY_T)) {
-    //     for (Drones& drone : drones) {
-    //         drone.position.y += 10 * GetFrameTime();
-    //     }
-    // }
-    // else if (IsKeyDown(KEY_G)) {
-    //     for (Drones& drone : drones) {
-    //         drone.position.y -= 10 * GetFrameTime();
-    //     }
-    // }
-
 }

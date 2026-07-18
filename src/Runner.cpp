@@ -84,12 +84,27 @@ void Runner::Initialize() {
 
 void Runner::Update()
 {
+    // CAMERA
     camera.Update();
     float cameraPos[3] = { camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z };
+
+    // UPDATE SHADER
     SetShaderValue(shader, shader.locs[SHADER_LOC_VECTOR_VIEW], cameraPos, SHADER_UNIFORM_VEC3);
 
+    // UPDATE LIGHT
+    light.position = lightPosition;     // object gives actual light position
+    UpdateLightValues(shader, light);   // updates the light shader
+
+    // TOGGLES CURSOR
+    if (IsKeyPressed(KEY_TAB)) {
+        tabPressed = !tabPressed;
+        if (tabPressed) EnableCursor();
+        else DisableCursor(); // Hides and disables cursor
+    }
+    // Toggle typing mode
     if (IsKeyPressed(KEY_F1))
         toggleWrite = !toggleWrite;
+    // if typing is true
     if (toggleWrite) {
         // DRONE TEXT
         int key = GetCharPressed();
@@ -98,8 +113,8 @@ void Runner::Update()
         // Read all characters pressed this frame
         while (key > 0) {
             if ((key >= 32) && (key <= 125)) { // Valid ASCII characters
-                displayText += (char)key;
-                textChanged = true;
+                displayText += (char)toupper(key);
+                textChanged = true; // condition is met to update drone
             }
             key = GetCharPressed();
         }
@@ -111,6 +126,7 @@ void Runner::Update()
         if (IsKeyPressed(KEY_BACKSPACE) && !displayText.empty())
         {
             displayText.pop_back();
+            textChanged = true; // condition is met to update drone
         }
         if (IsKeyDown(KEY_BACKSPACE))
         {
@@ -134,19 +150,11 @@ void Runner::Update()
             AssignDroneTargets();
         }
     } else {
-        // TOGGLES CURSOR
-        if (IsKeyPressed(KEY_TAB)) {
-            tabPressed = !tabPressed;
-            if (tabPressed) EnableCursor();
-            else DisableCursor(); // Hides and disables cursor
-        }
 
         // MOVE SUN
         if (IsKeyDown(KEY_Y)) lightPosition.y += 10.0f * GetFrameTime();
         if (IsKeyDown(KEY_H)) lightPosition.y -= 10.0f * GetFrameTime();
 
-        light.position = lightPosition;     // object gives actual light position
-        UpdateLightValues(shader, light);   // updates the light shader
 
         // DRONE PICKING
         HandlePicking();
@@ -165,7 +173,7 @@ void Runner::Update()
     }
 
 
-
+    AnimateDrones();
 
 
 }
@@ -302,7 +310,7 @@ void Runner::DrawDisplay() {
 
 }
 
-void Runner::LoadFontData() {
+void LoadFontData() {
     std::ifstream file("drone_font_clean.csv");
     std::string line;
 
@@ -314,20 +322,29 @@ void Runner::LoadFontData() {
         std::string token;
         FontPixel pixel;
 
-        // CSV Format: font, character, char_code, rows, cols, row_index, col_index, value, drone_on
         int col = 0;
         while (std::getline(ss, token, ',')) {
-            if (col == 1) pixel.character = token[0];
+            if (col == 1) {
+                // Strip the quotes surrounding the character in the CSV
+                std::string cleanChar = "";
+                for (char ch : token) {
+                    if (ch != '"') cleanChar += ch;
+                }
+                if (!cleanChar.empty()) pixel.character = cleanChar[0];
+            }
             if (col == 5) pixel.rowIndex = std::stoi(token);
             if (col == 6) pixel.colIndex = std::stoi(token);
-            if (col == 8) pixel.droneOn = (token == "True" || token == "1");
+            if (col == 8) {
+                // Using .find() makes this immune to hidden \r or space characters
+                pixel.droneOn = (token.find("TRUE") != std::string::npos);
+            }
             col++;
         }
         fontData.push_back(pixel);
     }
 }
 
-void Runner::AssignDroneTargets() {
+void AssignDroneTargets() {
     int activeDroneCount = 0;
     int currentColumnOffset = 0;
     int characterWidth = 4; // 3 columns per character + 1 column spacing
@@ -360,10 +377,20 @@ void Runner::AssignDroneTargets() {
         currentColumnOffset += characterWidth;
     }
 
-    // 3. Send unused drones back to the ground
+    // 3. Send unused drones back to a neat grid on the ground
     for (int i = activeDroneCount; i < totalDrones; i++) {
-        // Example: line them up on the ground behind the display
-        drones[i].targetPosition = { (float)(i * (spacing/2)), 0.0f, -5.0f };
+
+        int unusedIndex = i - activeDroneCount;
+
+        // Calculate a grid layout for the leftover drones
+        int row = unusedIndex / totalDroneColumn;
+        int col = unusedIndex % totalDroneColumn;
+
+        float targetX = spacing/2 + col * spacing;
+        float targetY = 0.0f; // Ground level
+        float targetZ = spacing/2 + (row * spacing); // Place them safely behind the origin
+
+        drones[i].targetPosition = { targetX, targetY, targetZ };
     }
 }
 
