@@ -48,8 +48,12 @@ void Runner::Initialize() {
     // material map diffuse color is the base color
     // there are many other texture maps e.g. roughness (surface), ambient (shadow), specular (shine), alpha (visibility)
     sphereModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
+
     // CREATE DRONE ON GRID
     CreateDrones(totalDrones,totalDroneColumn,totalDroneRow);
+
+    // Load Font
+    LoadFontData();
 
     // load shader lighting_instancing.vs for multiple 3D objects, lighting.fs object react to light
     shader = LoadShader("resources/shaders/glsl330/lighting_instancing.vs", "resources/shaders/glsl330/lighting.fs");
@@ -80,6 +84,8 @@ void Runner::Initialize() {
     // Draw Ground
     DrawGround();
 
+
+
 }
 
 void Runner::Update()
@@ -102,10 +108,11 @@ void Runner::Update()
         else DisableCursor(); // Hides and disables cursor
     }
     // Toggle typing mode
-    if (IsKeyPressed(KEY_F1))
-        toggleWrite = !toggleWrite;
+    if (IsKeyPressed(KEY_F1)) toggleWrite = !toggleWrite;
+
     // if typing is true
     if (toggleWrite) {
+
         // DRONE TEXT
         int key = GetCharPressed();
         bool textChanged = false;
@@ -149,7 +156,11 @@ void Runner::Update()
         if (textChanged) {
             AssignDroneTargets();
         }
-    } else {
+    }
+    // NOT IN TYPING MODE
+    else {
+
+        UpdateCamera(&camera.GetCamera(), CAMERA_FREE);
 
         // MOVE SUN
         if (IsKeyDown(KEY_Y)) lightPosition.y += 10.0f * GetFrameTime();
@@ -172,7 +183,7 @@ void Runner::Update()
 
     }
 
-
+    // THE ANIMATION LOOP
     AnimateDrones();
 
 
@@ -312,7 +323,18 @@ void Runner::DrawDisplay() {
 
 void LoadFontData() {
     std::ifstream file("drone_font_clean.csv");
+    if (!file.is_open()) {
+        file.open("../drone_font_clean.csv"); // Fallback for CLion debug folder
+    }
+
+    if (!file.is_open()) {
+        TraceLog(LOG_ERROR, "CRITICAL ERROR: Could not find drone_font_clean.csv!");
+        return; // Exit early
+    }
+
     std::string line;
+
+
 
     // Skip the header line
     std::getline(file, line);
@@ -358,15 +380,20 @@ void AssignDroneTargets() {
 
                 if (activeDroneCount < totalDrones) {
                     // Calculate target based on DrawDisplay math
-                    // We invert the Y row so index 0 is at the top of the display
+                    // 1. Calculate the raw row position as you did before
                     float invertedRow = gridHeight - pixel.rowIndex;
-                    float length = spacing * invertedRow;
 
-                    // Apply your display angle math
-                    float targetX = spacing * (currentColumnOffset + pixel.colIndex);
-                    float targetY = minHeight + length * cos(angle);
-                    float targetZ = length * sin(angle);
+                    // 2. Adjust the length to center the drone vertically ALONG the angled plane
+                    // We subtract half the spacing so it sits between the top and bottom grid lines
+                    float centeredLength = (spacing * invertedRow) - (spacing / 2.0f);
 
+                    // 3. X moves POSITIVELY to draw left-to-right.
+                    // We add (spacing / 2.0f) at the start to center it horizontally inside the first cell.
+                    float targetX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
+
+                    // 4. Apply your display angle math using the centeredLength
+                    float targetY = minHeight + (centeredLength * cos(angle));
+                    float targetZ = centeredLength * sin(angle);
                     // Assign to drone
                     drones[activeDroneCount].targetPosition = {targetX, targetY, targetZ};
                     activeDroneCount++;
