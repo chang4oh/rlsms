@@ -154,7 +154,7 @@ void Runner::Update()
         HandlePicking();
 
         // DRONE MOVING
-        MoveDrones();   // T up, G down
+        // MoveDrones();   // T up, G down
 
         // MOVE DISPLAY GRID
         // MOVE BY X-axis
@@ -229,10 +229,10 @@ void Runner::Update()
         // GROUND POSITION CONTROL (Z, X, B, N, M, Comma)
         if (IsKeyDown(KEY_Z)) { groundOffset.x -= 10.0f * GetFrameTime(); groundChanged = true; }
         if (IsKeyDown(KEY_X)) { groundOffset.x += 10.0f * GetFrameTime(); groundChanged = true; }
-        if (IsKeyDown(KEY_B)) { groundOffset.y -= 10.0f * GetFrameTime(); groundChanged = true; }
-        if (IsKeyDown(KEY_N)) { groundOffset.y += 10.0f * GetFrameTime(); groundChanged = true; }
-        if (IsKeyDown(KEY_M)) { groundOffset.z -= 10.0f * GetFrameTime(); groundChanged = true; }
-        if (IsKeyDown(KEY_COMMA)) { groundOffset.z += 10.0f * GetFrameTime(); groundChanged = true; }
+        // if (IsKeyDown(KEY_B)) { groundOffset.y -= 10.0f * GetFrameTime(); groundChanged = true; }
+        // if (IsKeyDown(KEY_N)) { groundOffset.y += 10.0f * GetFrameTime(); groundChanged = true; }
+        if (IsKeyDown(KEY_C)) { groundOffset.z -= 10.0f * GetFrameTime(); groundChanged = true; }   // originally M
+        if (IsKeyDown(KEY_V)) { groundOffset.z += 10.0f * GetFrameTime(); groundChanged = true; }   // originally comma
 
         // DISPLAY TRANSFORM CONTROLS (From Previous Code)
         if (IsKeyDown(KEY_UP))    { displayOffset.y += 10.0f * GetFrameTime(); displayChanged = true; }
