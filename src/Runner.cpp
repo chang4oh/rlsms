@@ -135,22 +135,6 @@ void Runner::Update()
             displayText.pop_back();
             textChanged = true; // condition is met to update drone
         }
-        if (IsKeyDown(KEY_BACKSPACE))
-        {
-            backspaceTimer += GetFrameTime();
-
-            if (backspaceTimer >= backspaceDelay)
-            {
-                if (!displayText.empty())
-                    displayText.pop_back();
-
-                backspaceTimer = 0;
-            }
-        }
-        else
-        {
-            backspaceTimer = 0;
-        }
 
         // If the text changed, recalculate where the drones should fly
         if (textChanged) {
@@ -319,105 +303,5 @@ void Runner::DrawDisplay() {
     // DrawLine3D({}, {}, WHITE);
 
 
-}
-
-void LoadFontData() {
-    std::ifstream file("drone_font_clean.csv");
-    if (!file.is_open()) {
-        file.open("../drone_font_clean.csv"); // Fallback for CLion debug folder
-    }
-
-    if (!file.is_open()) {
-        TraceLog(LOG_ERROR, "CRITICAL ERROR: Could not find drone_font_clean.csv!");
-        return; // Exit early
-    }
-
-    std::string line;
-
-
-
-    // Skip the header line
-    std::getline(file, line);
-
-    while (std::getline(file, line)) {
-        std::stringstream ss(line);
-        std::string token;
-        FontPixel pixel;
-
-        int col = 0;
-        while (std::getline(ss, token, ',')) {
-            if (col == 1) {
-                // Strip the quotes surrounding the character in the CSV
-                std::string cleanChar = "";
-                for (char ch : token) {
-                    if (ch != '"') cleanChar += ch;
-                }
-                if (!cleanChar.empty()) pixel.character = cleanChar[0];
-            }
-            if (col == 5) pixel.rowIndex = std::stoi(token);
-            if (col == 6) pixel.colIndex = std::stoi(token);
-            if (col == 8) {
-                // Using .find() makes this immune to hidden \r or space characters
-                pixel.droneOn = (token.find("TRUE") != std::string::npos);
-            }
-            col++;
-        }
-        fontData.push_back(pixel);
-    }
-}
-
-void AssignDroneTargets() {
-    int activeDroneCount = 0;
-    int currentColumnOffset = 0;
-    int characterWidth = 4; // 3 columns per character + 1 column spacing
-
-    // 1. Loop through typed characters
-    for (char c : displayText) {
-
-        // 2. Find matching pixels in the CSV data
-        for (const auto& pixel : fontData) {
-            if (pixel.character == c && pixel.droneOn) {
-
-                if (activeDroneCount < totalDrones) {
-                    // Calculate target based on DrawDisplay math
-                    // 1. Calculate the raw row position as you did before
-                    float invertedRow = gridHeight - pixel.rowIndex;
-
-                    // 2. Adjust the length to center the drone vertically ALONG the angled plane
-                    // We subtract half the spacing so it sits between the top and bottom grid lines
-                    float centeredLength = (spacing * invertedRow) - (spacing / 2.0f);
-
-                    // 3. X moves POSITIVELY to draw left-to-right.
-                    // We add (spacing / 2.0f) at the start to center it horizontally inside the first cell.
-                    float targetX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
-
-                    // 4. Apply your display angle math using the centeredLength
-                    float targetY = minHeight + (centeredLength * cos(angle));
-                    float targetZ = centeredLength * sin(angle);
-                    // Assign to drone
-                    drones[activeDroneCount].targetPosition = {targetX, targetY, targetZ};
-                    activeDroneCount++;
-                }
-            }
-        }
-        // Shift over for the next letter
-        currentColumnOffset += characterWidth;
-    }
-
-    // 3. Send unused drones back to a neat grid on the ground
-    for (int i = activeDroneCount; i < totalDrones; i++) {
-
-        int unusedIndex = i - activeDroneCount;
-
-        // Calculate a grid layout for the leftover drones
-        int row = unusedIndex / totalDroneColumn;
-        int col = unusedIndex % totalDroneColumn;
-
-        float targetX = spacing/2 + col * spacing;
-        float targetY = 0.0f; // Ground level
-        float targetZ = spacing/2 + (row * spacing); // Place them safely behind the origin
-
-        drones[i].targetPosition = { targetX, targetY, targetZ };
-    }
 }
 

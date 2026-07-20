@@ -7,6 +7,10 @@
 
 #include <vector>
 #include <string>
+#include <unordered_map>
+#include <fstream>  // file stream   ifstream|ofstream|fstream
+#include <sstream>  // string stream stringstream|istringstream|ostringstream
+
 
 struct FontPixel {
     char character;
@@ -23,13 +27,17 @@ struct Drones    // each Drone struct will hold the position, size, and color
 
 };
 
+inline std::vector<FontPixel> fontData;// array of fontData struct
+inline std::unordered_map<char, std::vector<FontPixel>> charPixelMap; // pixels grouped by character
+inline std::unordered_map<char, int> charWidthMap;                     // true width per character
+
+inline std::string displayText;        // string of input text
+
+
 void CreateDrones(int total, int colX, int rowZ);    // initializes drones
 void HandlePicking();   // allows drone selection
 void DrawDrones();      // draws drone model in 3D
 void MoveDrones();      // allows to move drones
 void AnimateDrones();   // does lerp from pos to target Vector3
 void AssignDroneTargets();  // assigning target and repositioning
-
-inline std::vector<FontPixel> fontData;// array of fontData struct
-inline std::string displayText;        // string of input text
 void LoadFontData();    // loads the font csv

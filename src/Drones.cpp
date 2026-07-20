@@ -98,3 +98,103 @@ void AnimateDrones() {
         drones[i].position.z = Lerp(drones[i].position.z, drones[i].targetPosition.z, speed);
     }
 }
+
+void LoadFontData() {
+    std::ifstream file("drone_font_clean.csv");
+    if (!file.is_open()) {
+        file.open("../drone_font_clean.csv"); // Fallback for CLion debug folder
+    }
+
+    if (!file.is_open()) {
+        TraceLog(LOG_ERROR, "CRITICAL ERROR: Could not find drone_font_clean.csv!");
+        return; // Exit early
+    }
+
+    std::string line;
+
+    // Skip the header line
+    std::getline(file, line);
+
+    while (std::getline(file, line)) {
+        std::stringstream ss(line);
+        std::string token;
+        FontPixel pixel;
+
+        int col = 0;
+        while (std::getline(ss, token, ',')) {
+            if (col == 1) {
+                std::string cleanChar = "";
+                for (char ch : token) {
+                    if (ch != '"') cleanChar += ch;
+                }
+                if (!cleanChar.empty()) pixel.character = cleanChar[0];
+            }
+            if (col == 5) pixel.rowIndex = std::stoi(token);
+            if (col == 6) pixel.colIndex = std::stoi(token);
+            if (col == 8) {
+                pixel.droneOn = (token.find("TRUE") != std::string::npos);
+            }
+            col++;
+        }
+        fontData.push_back(pixel);
+    }
+
+    // --- Precompute per-character pixel lists and widths ---
+    const int kCharSpacing = 1; // gap between characters, in columns
+
+    for (const auto& pixel : fontData) {
+        charPixelMap[pixel.character].push_back(pixel);
+
+        int minWidthNeeded = pixel.colIndex + 1 + kCharSpacing;
+        auto it = charWidthMap.find(pixel.character);
+        if (it == charWidthMap.end() || minWidthNeeded > it->second) {
+            charWidthMap[pixel.character] = minWidthNeeded;
+        }
+    }
+}
+
+void AssignDroneTargets() {
+    int activeDroneCount = 0;
+    int currentColumnOffset = 0;
+    const int kDefaultCharWidth = 4; // fallback for characters missing from the CSV (e.g. space)
+
+    // 1. Loop through typed characters
+    for (char c : displayText) {
+
+        // 2. Look up only this character's pixels (no full-table scan)
+        auto pixelsIt = charPixelMap.find(c);
+        if (pixelsIt != charPixelMap.end()) {
+            for (const auto& pixel : pixelsIt->second) {
+                if (pixel.droneOn && activeDroneCount < totalDrones) {
+                    float invertedRow = gridHeight - pixel.rowIndex;
+                    float centeredLength = (spacing * invertedRow) - (spacing / 2.0f);
+                    float targetX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
+                    float targetY = minHeight + (centeredLength * cos(angle));
+                    float targetZ = centeredLength * sin(angle);
+
+                    drones[activeDroneCount].targetPosition = {targetX, targetY, targetZ};
+                    activeDroneCount++;
+                }
+            }
+        }
+
+        // 3. Look up this character's true width (falls back if not found)
+        auto widthIt = charWidthMap.find(c);
+        int characterWidth = (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
+
+        currentColumnOffset += characterWidth;
+    }
+
+    // 4. Send unused drones back to a neat grid on the ground
+    for (int i = activeDroneCount; i < totalDrones; i++) {
+        int unusedIndex = i - activeDroneCount;
+        int row = unusedIndex / totalDroneColumn;
+        int col = unusedIndex % totalDroneColumn;
+
+        float targetX = spacing / 2 + col * spacing;
+        float targetY = 0.0f;
+        float targetZ = spacing / 2 + (row * spacing);
+
+        drones[i].targetPosition = { targetX, targetY, targetZ };
+    }
+}
