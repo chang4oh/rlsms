@@ -1,5 +1,4 @@
-/*  Author: Chang Oh
- *  Advisor: Dr. Au
+/*
  *  File: Settings.hpp
  *  Description: help set values on precompiler
  *               and reduce clutter on other files

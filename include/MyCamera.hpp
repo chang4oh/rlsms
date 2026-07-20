@@ -1,5 +1,4 @@
-/*  Author: Chang Oh
- *  Advisor: Dr. Au
+/*
  *  File: CameraControl.hpp
  *  Description: 3D camera header file
  */

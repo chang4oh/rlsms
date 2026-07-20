@@ -1,5 +1,4 @@
-/*  Author: Chang Oh
- *  Advisor: Dr. Au
+/*
  *  File: Runner.hpp
  *  Description: 3D view camera with free movement
  *  CameraControl camera is initiated located on Runner.hpp

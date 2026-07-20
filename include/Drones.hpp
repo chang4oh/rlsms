@@ -1,5 +1,4 @@
-/*  Author: Chang Oh
-*  Advisor: Dr. Au
+/*
  *  File: Drones.hpp
  *  Description: Drone header contains struct Drone,
  */

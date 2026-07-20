@@ -1,5 +1,4 @@
-/*  Author: Chang Oh
- *  Advisor: Dr. Au
+/*
  *  File: Settings.hpp
  *  Description: main runner file, orchestrates the
  *               raylib project
@@ -19,13 +18,13 @@ void Runner::Run() {
     Initialize();   // initialize variables
 
     // main game loop
+    // de-initialize everything
     while (!WindowShouldClose()) {
         Update();
         BeginDrawing(); // set up canvas
-            Draw();
+        Draw();
         EndDrawing();
     }
-    // de-initialize everything
     Shutdown();
 }
 

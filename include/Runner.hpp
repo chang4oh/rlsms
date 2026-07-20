@@ -1,5 +1,4 @@
-/*  Author: Chang Oh
- *  Advisor: Dr. Au
+/*
  *  File: Runner.hpp
  *  Description: header for runner file
  */

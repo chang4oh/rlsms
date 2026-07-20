@@ -1,5 +1,4 @@
-/*  Author: Chang Oh
-*  Advisor: Dr. Au
+/*
  *  File: Drones.cpp
  *  Description: allows drone creating, picking, and drawing
  */
