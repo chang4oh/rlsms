@@ -49,10 +49,23 @@ inline Vector3 lightPosition = {gridSize * spacing/2 ,30,gridSize * spacing/2};
 
 // RUNNER :: DRAW DISPLAY
 inline float gridWidth = 35;   // approx 3-4 col per character, 35 columns per line to represent 10 characters
-inline int gridLines = 1;      // how many lines to represent
+inline int gridLines = 3;      // how many lines to represent
 inline float gridHeight = 7 * gridLines;   // guaranteed 7 rows per line
 inline float minHeight = 10 * spacing;      // height of the display
 inline float angle = 45.0f * DEG2RAD; // angle of the display, 0 is vertical, DEG2RAD is degree to radians
 
 // WRITE
 inline bool toggleWrite = true;
+
+// 3D positioning settings
+inline Vector3 groundOffset = { 0.0f, 0.0f, 0.0f };      // Ground drone starting position
+inline Vector3 displayOffset = { 0.0f, 10.0f, 0.0f };    // Replaces minHeight
+inline Vector3 displayRotation = { 0.0f, 0.0f, 0.0f };   // Replaces angle (Pitch, Yaw, Roll in radians)
+
+// Generates a matrix that applies your XYZ rotation, then moves it to your XYZ offset
+// MatrixRotateXYZ(), MatrixTranslate(x, y, z)
+inline Matrix GetDisplayTransform() {
+    Matrix rot = MatrixRotateXYZ(displayRotation);
+    Matrix trans = MatrixTranslate(displayOffset.x, displayOffset.y, displayOffset.z);
+    return MatrixMultiply(rot, trans);
+}

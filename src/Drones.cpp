@@ -7,6 +7,12 @@
 #include "raymath.h"
 #include "Drones.hpp"
 #include "Settings.hpp"
+#include "Runner.hpp"
+
+
+// Initialize these new globals at the top of the file
+int activeDroneLimit = 0; // Starts at 0 (all grounded)
+Color currentLightColor = ORANGE;
 
 void HandlePicking()    // allows picking drone
 {
@@ -28,64 +34,89 @@ void HandlePicking()    // allows picking drone
     }
 }
 
-void CreateDrones(int total, int colX, int rowZ)   // initialize drones
-{
-    drones.clear(); // clears vector memory
-    drones.reserve(total);  // reserves drone memory to this capacity
-    int count = 0;  // set drone count to 0
-    // x and z follows by each grid which is spacing * index
-    // x and z has spacing / 2 to offset onto center of cell
-    // y has offset by radius to have it tangent to the ground
-    for (int x = 0; x < colX; x++)
-    {
-        for (int z = 0; z < rowZ; z++)
-        {
-            if (count > total)  return; // total count met
-            Drones drone { // drone struct initiated
-                {(x * spacing) + (spacing / 2),radius,(z * spacing) + (spacing / 2)},
-                {(x * spacing) + (spacing / 2),radius,(z * spacing) + (spacing / 2)}, false
+
+void CreateDrones(int total, int colX, int rowZ) {
+    drones.clear();
+    drones.reserve(total);
+    int count = 0;
+
+    for (int z = 0; z < rowZ; z++) { // Swapped loop order to populate row by row
+        for (int x = 0; x < colX; x++) {
+            if (count >= total) return;
+
+            // Calculate base home position without the offset
+            float homeX = (x * spacing) + (spacing / 2.0f);
+            float homeY = radius;
+            float homeZ = (z * spacing) + (spacing / 2.0f);
+
+            Drones drone {
+                {homeX, homeY, homeZ}, // position
+                {homeX, homeY, homeZ}, // targetPosition
+                false,
+                {homeX, homeY, homeZ}  // homePosition
             };
-            drones.push_back(drone);    // add the drone struct to drones vector array
-            count++;    // increase count
+
+            drones.push_back(drone);
+            count++;
         }
     }
+
+    // Default allow all drones to fly based on starting count
+    activeDroneLimit = total;
 }
 
-void DrawDrones() {
-    // 4x4 matrix,
-    // std::vector<Matrix> allTransforms;  // stores transforms
-    allTransforms.clear();  // clears previous transforms and prevent creating trails
-    allTransforms.reserve(drones.size());
+// Add to the top of Drones.cpp with your other globals
+int activeDroneCount = 0;
+Color displayLightColor = MAGENTA; // Default starting color for text
 
-    for (Drones& drone : drones) {
-        Matrix transform = MatrixTranslate(drone.position.x, drone.position.y, drone.position.z);
-        allTransforms.push_back(transform);
-        if (drone.selected) {
-            DrawModelWires(sphereModel, drone.position, 3, WHITE); // rare (0-1 drones), not instanced
+void DrawDrones() {
+    // Instead of one list, we make two to separate the colors
+    std::vector<Matrix> displayTransforms;
+    std::vector<Matrix> groundTransforms;
+
+    displayTransforms.reserve(activeDroneCount);
+    groundTransforms.reserve(drones.size() - activeDroneCount);
+
+    for (int i = 0; i < drones.size(); i++) {
+        Matrix transform = MatrixTranslate(drones[i].position.x, drones[i].position.y, drones[i].position.z);
+
+        // Separate active (display) drones from inactive (ground) drones
+        if (i < activeDroneCount) {
+            displayTransforms.push_back(transform);
+        } else {
+            groundTransforms.push_back(transform);
+        }
+
+        if (drones[i].selected) {
+            DrawModelWires(sphereModel, drones[i].position, 3, WHITE);
         }
     }
 
-    matInstances.maps[MATERIAL_MAP_DIFFUSE].color = ORANGE; // drone color for instances
-    // sphereMesh - raw geometry
-    // material struct holds shader, maps (diffuse, specular, normal), float params[4] multiuse value
-    // matInstances - material used for shader e.g. color (diffuse)
-    // allTransforms.data() - Matrix pointer used for individual spheres pos
-    // allTransforms.size() - how many matrices in the array
-    DrawMeshInstanced(sphereMesh, matInstances, allTransforms.data(), (int)allTransforms.size());
+    // 1. Draw Display Drones with the displayLightColor
+    if (!displayTransforms.empty()) {
+        matInstances.maps[MATERIAL_MAP_DIFFUSE].color = displayLightColor;
+        DrawMeshInstanced(sphereMesh, matInstances, displayTransforms.data(), (int)displayTransforms.size());
+    }
+
+    // 2. Draw Grounded Drones with the ground color (currentLightColor)
+    if (!groundTransforms.empty()) {
+        matInstances.maps[MATERIAL_MAP_DIFFUSE].color = currentLightColor;
+        DrawMeshInstanced(sphereMesh, matInstances, groundTransforms.data(), (int)groundTransforms.size());
+    }
 }
 
 void MoveDrones() {
 
-    if (IsKeyDown(KEY_T)) {
-        for (Drones& drone : drones) {
-            drone.position.y += 10 * GetFrameTime();
-        }
-    }
-    else if (IsKeyDown(KEY_G)) {
-        for (Drones& drone : drones) {
-            drone.position.y -= 10 * GetFrameTime();
-        }
-    }
+    // if (IsKeyDown(KEY_T)) {
+    //     for (Drones& drone : drones) {
+    //         drone.position.y += 10 * GetFrameTime();
+    //     }
+    // }
+    // else if (IsKeyDown(KEY_G)) {
+    //     for (Drones& drone : drones) {
+    //         drone.position.y -= 10 * GetFrameTime();
+    //     }
+    // }
 }
 
 void AnimateDrones() {
@@ -153,47 +184,44 @@ void LoadFontData() {
 }
 
 void AssignDroneTargets() {
-    int activeDroneCount = 0;
+    activeDroneCount = 0;
     int currentColumnOffset = 0;
-    const int kDefaultCharWidth = 4; // fallback for characters missing from the CSV (e.g. space)
+    const int kDefaultCharWidth = 1;    // empty space and other non existing .csv font
 
-    // 1. Loop through typed characters
+    Matrix transform = GetDisplayTransform();
+
+    // 1. Assign drones to text IF they are within the activeDroneLimit
     for (char c : displayText) {
-
-        // 2. Look up only this character's pixels (no full-table scan)
         auto pixelsIt = charPixelMap.find(c);
         if (pixelsIt != charPixelMap.end()) {
             for (const auto& pixel : pixelsIt->second) {
-                if (pixel.droneOn && activeDroneCount < totalDrones) {
-                    float invertedRow = gridHeight - pixel.rowIndex;
-                    float centeredLength = (spacing * invertedRow) - (spacing / 2.0f);
-                    float targetX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
-                    float targetY = minHeight + (centeredLength * cos(angle));
-                    float targetZ = centeredLength * sin(angle);
+                // Check if we haven't exceeded total drones OR the current liftoff limit
+                if (pixel.droneOn && activeDroneCount < totalDrones && activeDroneCount < activeDroneLimit) {
 
-                    drones[activeDroneCount].targetPosition = {targetX, targetY, targetZ};
+                    float invertedRow = gridHeight - pixel.rowIndex;
+                    float localX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
+                    float localY = (spacing * invertedRow) - (spacing / 2.0f);
+                    float localZ = 0.0f;
+
+                    Vector3 localPos = { localX, localY, localZ };
+                    drones[activeDroneCount].targetPosition = Vector3Transform(localPos, transform);
+
                     activeDroneCount++;
                 }
             }
         }
 
-        // 3. Look up this character's true width (falls back if not found)
         auto widthIt = charWidthMap.find(c);
         int characterWidth = (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
-
         currentColumnOffset += characterWidth;
     }
 
-    // 4. Send unused drones back to a neat grid on the ground
+    // 2. Unused drones stay at their FIXED home position + ground offset
     for (int i = activeDroneCount; i < totalDrones; i++) {
-        int unusedIndex = i - activeDroneCount;
-        int row = unusedIndex / totalDroneColumn;
-        int col = unusedIndex % totalDroneColumn;
-
-        float targetX = spacing / 2 + col * spacing;
-        float targetY = 0.0f;
-        float targetZ = spacing / 2 + (row * spacing);
-
-        drones[i].targetPosition = { targetX, targetY, targetZ };
+        drones[i].targetPosition = {
+            drones[i].homePosition.x + groundOffset.x,
+            drones[i].homePosition.y + groundOffset.y,
+            drones[i].homePosition.z + groundOffset.z
+        };
     }
 }

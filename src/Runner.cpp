@@ -161,8 +161,146 @@ void Runner::Update()
         if (IsKeyDown(KEY_R)) angle += 1 * GetFrameTime();
         if (IsKeyDown(KEY_F)) angle -= 1 * GetFrameTime();
 
-        // TOGGLE FULL SCREEN, library function
-        if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
+        // Flag to track if we need to recalculate drone targets this frame
+        bool displayChanged = false;
+        bool groundChanged = false;
+
+        // MOVE DISPLAY GRID POSITION (X, Y, Z)
+        if (IsKeyDown(KEY_UP))    { displayOffset.y += 10.0f * GetFrameTime(); displayChanged = true; }
+        if (IsKeyDown(KEY_DOWN))  { displayOffset.y -= 10.0f * GetFrameTime(); displayChanged = true; }
+        if (IsKeyDown(KEY_RIGHT)) { displayOffset.x += 10.0f * GetFrameTime(); displayChanged = true; }
+        if (IsKeyDown(KEY_LEFT))  { displayOffset.x -= 10.0f * GetFrameTime(); displayChanged = true; }
+        if (IsKeyDown(KEY_O))     { displayOffset.z += 10.0f * GetFrameTime(); displayChanged = true; } // Pos Z
+        if (IsKeyDown(KEY_L))     { displayOffset.z -= 10.0f * GetFrameTime(); displayChanged = true; }
+
+        // ROTATE DISPLAY GRID (Pitch, Yaw, Roll)
+        if (IsKeyDown(KEY_R)) { displayRotation.x += 1.0f * GetFrameTime(); displayChanged = true; } // Pitch
+        if (IsKeyDown(KEY_F)) { displayRotation.x -= 1.0f * GetFrameTime(); displayChanged = true; }
+
+        // Changed from Q/E to U/J to prevent Raylib camera conflict
+        if (IsKeyDown(KEY_U)) { displayRotation.y += 1.0f * GetFrameTime(); displayChanged = true; } // Yaw
+        if (IsKeyDown(KEY_J)) { displayRotation.y -= 1.0f * GetFrameTime(); displayChanged = true; }
+
+        // if (IsKeyDown(KEY_C)) { displayRotation.z += 1.0f * GetFrameTime(); displayChanged = true; } // Roll
+        // if (IsKeyDown(KEY_V)) { displayRotation.z -= 1.0f * GetFrameTime(); displayChanged = true; }
+
+        // If the grid was moved or rotated, update the physical drones to match
+        if (displayChanged) {
+            AssignDroneTargets();
+        }
+
+        // F2 & F3: RESETS
+        if (IsKeyPressed(KEY_F2)) {
+            displayOffset = { 0.0f, 10.0f, 0.0f };
+            displayRotation = { 0.0f, 0.0f, 0.0f };
+            displayChanged = true;
+        }
+        if (IsKeyPressed(KEY_F3)) {
+            groundOffset = { 0.0f, 0.0f, 0.0f };
+            groundChanged = true;
+        }
+
+        // DRONE COUNT CONTROL (- and = keys)
+        if (IsKeyPressed(KEY_EQUAL)) { // Increase rows
+            totalDroneRow++;
+            totalDrones = totalDroneColumn * totalDroneRow;
+            CreateDrones(totalDrones, totalDroneColumn, totalDroneRow);
+            AssignDroneTargets();
+        }
+        if (IsKeyPressed(KEY_MINUS) && totalDroneRow > 1) { // Decrease rows
+            totalDroneRow--;
+            totalDrones = totalDroneColumn * totalDroneRow;
+            CreateDrones(totalDrones, totalDroneColumn, totalDroneRow);
+            AssignDroneTargets();
+        }
+
+        // LIFT OFF BY ROWS (PageUp / PageDown)
+        if (IsKeyPressed(KEY_PAGE_UP)) {
+            activeDroneLimit += totalDroneColumn; // Allow one more row to fly
+            if (activeDroneLimit > totalDrones) activeDroneLimit = totalDrones;
+            AssignDroneTargets();
+        }
+        if (IsKeyPressed(KEY_PAGE_DOWN)) {
+            activeDroneLimit -= totalDroneColumn; // Ground one row
+            if (activeDroneLimit < 0) activeDroneLimit = 0;
+            AssignDroneTargets();
+        }
+
+        // GROUND POSITION CONTROL (Z, X, B, N, M, Comma)
+        if (IsKeyDown(KEY_Z)) { groundOffset.x -= 10.0f * GetFrameTime(); groundChanged = true; }
+        if (IsKeyDown(KEY_X)) { groundOffset.x += 10.0f * GetFrameTime(); groundChanged = true; }
+        if (IsKeyDown(KEY_B)) { groundOffset.y -= 10.0f * GetFrameTime(); groundChanged = true; }
+        if (IsKeyDown(KEY_N)) { groundOffset.y += 10.0f * GetFrameTime(); groundChanged = true; }
+        if (IsKeyDown(KEY_M)) { groundOffset.z -= 10.0f * GetFrameTime(); groundChanged = true; }
+        if (IsKeyDown(KEY_COMMA)) { groundOffset.z += 10.0f * GetFrameTime(); groundChanged = true; }
+
+        // DISPLAY TRANSFORM CONTROLS (From Previous Code)
+        if (IsKeyDown(KEY_UP))    { displayOffset.y += 10.0f * GetFrameTime(); displayChanged = true; }
+        if (IsKeyDown(KEY_DOWN))  { displayOffset.y -= 10.0f * GetFrameTime(); displayChanged = true; }
+        // ... (Keep your other Up/Down/Left/Right/O/L/R/F/U/J/C/V display controls here) ...
+
+        // Apply spatial changes
+        if (displayChanged || groundChanged) {
+            AssignDroneTargets();
+        }
+
+        // LIGHTS CONTROL (Spacebar cycles colors when all grounded)
+        bool allLanded = true;
+        for (const auto& drone : drones) {
+            // Check if distance between current pos and home pos + offset is extremely small
+            Vector3 targetHome = {
+                drone.homePosition.x + groundOffset.x,
+                drone.homePosition.y + groundOffset.y,
+                drone.homePosition.z + groundOffset.z
+            };
+
+            if (Vector3Distance(drone.position, targetHome) > 0.5f) {
+                allLanded = false;
+                break;
+            }
+        }
+
+        if (allLanded) {
+            if (IsKeyPressed(KEY_SPACE)) {
+                // Cycle through colors
+                static int colorIdx = 0;
+                Color palette[] = { ORANGE, RED, GREEN, BLUE, MAGENTA, YELLOW, RAYWHITE };
+                colorIdx = (colorIdx + 1) % 7;
+                currentLightColor = palette[colorIdx];
+            }
+        } else {
+            currentLightColor = ORANGE; // Default flight color
+        }
+
+        // DISPLAY DRONES COLOR CONTROL (F4)
+        bool displayComplete = true;
+
+        // Check if all active display drones have reached their targets
+        for (int i = 0; i < activeDroneCount; i++) {
+            if (Vector3Distance(drones[i].position, drones[i].targetPosition) > 0.5f) {
+                displayComplete = false;
+                break;
+            }
+        }
+
+        // If characters are fully formed and there is text on screen
+        if (displayComplete && activeDroneCount > 0) {
+            if (IsKeyPressed(KEY_F4)) {
+                // Generate a random RGB color combination
+                displayLightColor = {
+                    (unsigned char)GetRandomValue(50, 255), // R
+                    (unsigned char)GetRandomValue(50, 255), // G
+                    (unsigned char)GetRandomValue(50, 255), // B
+                    255                                     // Alpha
+                };
+            }
+        } else {
+            // Optional: You can set displayLightColor to a "moving" color like WHITE
+            // while they are flying into position, then F4 changes it once they arrive.
+        }
+
+        // Note: If you mutate displayRotation or displayOffset while text is active,
+        // make sure to call AssignDroneTargets() to update the physical drones.
 
     }
 
@@ -246,61 +384,33 @@ void Runner::DrawGround() {
 }
 
 void Runner::DrawDisplay() {
-    // float gridWidth = 35;   // approx 3-4 col per character, 35 columns per line to represent 10 characters
-    // int gridLines = 1;      // how many lines to represent
-    // float gridHeight = 7 * gridLines;   // guaranteed 7 rows per line
-    // float minHeight = 10 * spacing;      // height of the display
-    // float angle = 45.0f * DEG2RAD; // angle of the display, 0 is vertical, DEG2RAD is degree to radians
+    Matrix transform = GetDisplayTransform();
 
-    // x and y is like 2D vertical plane, but to add angle need z
-    // columns
-    for (int i = 0; i < gridWidth+1; i++) {
-        float length = spacing * gridHeight;
-        float topY = minHeight + length * cos(angle);
-        float topZ = length * sin(angle);
+    // Columns
+    for (int i = 0; i < gridWidth + 1; i++) {
+        // Define line from bottom to top on a flat 2D local plane
+        Vector3 startLocal = { spacing * i, 0.0f, 0.0f };
+        Vector3 endLocal = { spacing * i, spacing * gridHeight, 0.0f };
 
-        DrawLine3D(
-            {spacing * i, minHeight, 0},
-            {spacing * i, topY, topZ},
-            WHITE);
-    }
-    // rows
-    for (int j = 0; j < gridHeight+1; j++) {
-        float length = spacing * j; // how high up
-        float rowY = minHeight + length * cos(angle);
-        float rowZ = length * sin(angle);
+        // Transform into 3D world space
+        Vector3 startWorld = Vector3Transform(startLocal, transform);
+        Vector3 endWorld = Vector3Transform(endLocal, transform);
 
-        DrawLine3D(
-            {0, rowY, rowZ},
-            {gridWidth * spacing, rowY, rowZ},
-            WHITE);
+        DrawLine3D(startWorld, endWorld, WHITE);
     }
 
-    // e.g. on an 30 deg angle on a vertical plane
-    // the adjacent to that angle is Y
-    // CAH - cosine for Y
-    // opposite side to that angle is X
-    // SOH - sine for Z
-    // nothing happens on X on an angle
+    // Rows
+    for (int j = 0; j < gridHeight + 1; j++) {
+        // Define line from left to right on a flat 2D local plane
+        Vector3 startLocal = { 0.0f, spacing * j, 0.0f };
+        Vector3 endLocal = { gridWidth * spacing, spacing * j, 0.0f };
 
+        // Transform into 3D world space
+        Vector3 startWorld = Vector3Transform(startLocal, transform);
+        Vector3 endWorld = Vector3Transform(endLocal, transform);
 
-    // // columns
-    // for (int i = 0; i < gridWidth+1; i++) {
-    //     DrawLine3D(
-    //         {spacing * i, minHeight, 0},
-    //         {spacing * i, minHeight + spacing * gridHeight, 0},
-    //         WHITE);
-    // }
-    // // rows
-    // for (int j = 0; j < gridHeight+1; j++) {
-    //     DrawLine3D(
-    //         {0, minHeight + spacing * j, 0},
-    //         {gridWidth*spacing, minHeight + spacing * j, 0},
-    //         WHITE);
-    // }
-
-    // DrawLine3D({}, {}, WHITE);
-
-
+        DrawLine3D(startWorld, endWorld, WHITE);
+    }
 }
+
 
