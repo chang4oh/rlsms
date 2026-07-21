@@ -38,6 +38,16 @@ extern Color currentLightColor;
 extern int activeDroneCount;    // tracks active drone
 extern Color displayLightColor; // tracks active color
 
+inline bool isSwarmActive = false; // Starts landed
+inline float speedLiftoff = 1.0f;  // Slowest
+inline float speedFlight = 4.0f;   // Fastest
+inline float speedLanding = 1.5f;  // Slow/controlled
+
+inline std::vector<std::string> displayHistory;
+inline int maxDisplayLines = 3;       // e.g., 2 history lines + 1 typing line
+inline int maxDisplayColumns = 60;    // Adjust based on your character widths
+inline float lineVerticalSpacing = 15.0f; // Height distance between text rows
+
 void CreateDrones(int total, int colX, int rowZ);    // initializes drones
 void HandlePicking();   // allows drone selection
 void DrawDrones();      // draws drone model in 3D
@@ -45,3 +55,4 @@ void MoveDrones();      // allows to move drones
 void AnimateDrones();   // does lerp from pos to target Vector3
 void AssignDroneTargets();  // assigning target and repositioning
 void LoadFontData();    // loads the font csv
+void ProcessTextIntoHistory(const std::string& input); // display holds text history

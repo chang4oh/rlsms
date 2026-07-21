@@ -6,6 +6,7 @@
 
 #pragma once    // header file included only once
 #include <vector>
+#include <string>
 #include "MyCamera.hpp"
 #include "Drones.hpp"
 #include "raylib.h"
@@ -69,3 +70,15 @@ inline Matrix GetDisplayTransform() {
     Matrix trans = MatrixTranslate(displayOffset.x, displayOffset.y, displayOffset.z);
     return MatrixMultiply(rot, trans);
 }
+
+// Swarm State & Speeds
+extern bool isSwarmActive;
+extern float speedLiftoff;
+extern float speedFlight;
+extern float speedLanding;
+
+// Multi-line Display Settings
+extern std::vector<std::string> displayHistory;
+extern int maxDisplayLines;       // Total lines (including input line)
+extern int maxDisplayColumns;     // How many character columns before word-wrap
+extern float lineVerticalSpacing; // Spacing between lines

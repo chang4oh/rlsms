@@ -135,6 +135,13 @@ void Runner::Update()
             textChanged = true; // condition is met to update drone
         }
 
+        // Handle Enter Key (Submit Line)
+        if (IsKeyPressed(KEY_ENTER) && !displayText.empty()) {
+            ProcessTextIntoHistory(displayText);
+            displayText = ""; // Clear input box
+            textChanged = true;
+        }
+
         // If the text changed, recalculate where the drones should fly
         if (textChanged) {
             AssignDroneTargets();
@@ -148,7 +155,6 @@ void Runner::Update()
         // MOVE SUN
         if (IsKeyDown(KEY_Y)) lightPosition.y += 10.0f * GetFrameTime();
         if (IsKeyDown(KEY_H)) lightPosition.y -= 10.0f * GetFrameTime();
-
 
         // DRONE PICKING
         HandlePicking();
@@ -299,6 +305,25 @@ void Runner::Update()
             // while they are flying into position, then F4 changes it once they arrive.
         }
 
+        // START AND END SWARM
+        if (IsKeyPressed(KEY_B)) { // START: Lift off
+            isSwarmActive = true;
+            AssignDroneTargets();
+        }
+        if (IsKeyPressed(KEY_N)) { // END: Land
+            isSwarmActive = false;
+            AssignDroneTargets();
+        }
+
+        // ADJUST DISPLAY SIZE/LINES
+        if (IsKeyPressed(KEY_RIGHT_BRACKET)) {
+            maxDisplayLines++;
+            AssignDroneTargets();
+        }
+        if (IsKeyPressed(KEY_LEFT_BRACKET) && maxDisplayLines > 1) {
+            maxDisplayLines--;
+            AssignDroneTargets(); // Will automatically crop history via ProcessTextIntoHistory on next enter, but updates visually now
+        }
         // Note: If you mutate displayRotation or displayOffset while text is active,
         // make sure to call AssignDroneTargets() to update the physical drones.
 

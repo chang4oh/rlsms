@@ -120,12 +120,22 @@ void MoveDrones() {
 }
 
 void AnimateDrones() {
-    float speed = 2.5f * GetFrameTime();
     for (int i = 0; i < totalDrones; i++) {
+        float currentSpeed = speedFlight; // Default to fast flight
+        float distToGround = drones[i].position.y - groundOffset.y - radius;
 
-        drones[i].position.x = Lerp(drones[i].position.x, drones[i].targetPosition.x, speed);
-        drones[i].position.y = Lerp(drones[i].position.y, drones[i].targetPosition.y, speed);
-        drones[i].position.z = Lerp(drones[i].position.z, drones[i].targetPosition.z, speed);
+        // Determine Speed State
+        if (!isSwarmActive && distToGround < 10.0f) {
+            currentSpeed = speedLanding; // Approaching ground -> slow down
+        } else if (isSwarmActive && distToGround < 5.0f) {
+            currentSpeed = speedLiftoff; // Leaving ground -> take off slowly
+        }
+
+        float frameSpeed = currentSpeed * GetFrameTime();
+
+        drones[i].position.x = Lerp(drones[i].position.x, drones[i].targetPosition.x, frameSpeed);
+        drones[i].position.y = Lerp(drones[i].position.y, drones[i].targetPosition.y, frameSpeed);
+        drones[i].position.z = Lerp(drones[i].position.z, drones[i].targetPosition.z, frameSpeed);
     }
 }
 
@@ -185,43 +195,105 @@ void LoadFontData() {
 
 void AssignDroneTargets() {
     activeDroneCount = 0;
-    int currentColumnOffset = 0;
-    const int kDefaultCharWidth = 1;    // empty space and other non existing .csv font
-
+    const int kDefaultCharWidth = 4;
     Matrix transform = GetDisplayTransform();
 
-    // 1. Assign drones to text IF they are within the activeDroneLimit
-    for (char c : displayText) {
-        auto pixelsIt = charPixelMap.find(c);
-        if (pixelsIt != charPixelMap.end()) {
-            for (const auto& pixel : pixelsIt->second) {
-                // Check if we haven't exceeded total drones OR the current liftoff limit
-                if (pixel.droneOn && activeDroneCount < totalDrones && activeDroneCount < activeDroneLimit) {
+    // Helper lambda to draw a specific string on a specific line index
+    auto DrawStringToDrones = [&](const std::string& textStr, int lineIndex) {
+        int currentColumnOffset = 0;
 
-                    float invertedRow = gridHeight - pixel.rowIndex;
-                    float localX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
-                    float localY = (spacing * invertedRow) - (spacing / 2.0f);
-                    float localZ = 0.0f;
+        // Calculate Y position for this line (Top-down layout)
+        // Highest line (0) is at the top.
+        float localY = ((maxDisplayLines - 1) - lineIndex) * lineVerticalSpacing;
 
-                    Vector3 localPos = { localX, localY, localZ };
-                    drones[activeDroneCount].targetPosition = Vector3Transform(localPos, transform);
+        for (char c : textStr) {
+            auto pixelsIt = charPixelMap.find(c);
+            if (pixelsIt != charPixelMap.end()) {
+                for (const auto& pixel : pixelsIt->second) {
+                    if (pixel.droneOn && activeDroneCount < totalDrones && activeDroneCount < activeDroneLimit) {
 
-                    activeDroneCount++;
+                        float invertedRow = gridHeight - pixel.rowIndex;
+                        float localX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
+                        float finalLocalY = localY + ((spacing * invertedRow) - (spacing / 2.0f));
+
+                        Vector3 localPos = { localX, finalLocalY, 0.0f };
+                        drones[activeDroneCount].targetPosition = Vector3Transform(localPos, transform);
+                        activeDroneCount++;
+                    }
                 }
             }
+            auto widthIt = charWidthMap.find(c);
+            currentColumnOffset += (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
         }
+    };
 
-        auto widthIt = charWidthMap.find(c);
-        int characterWidth = (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
-        currentColumnOffset += characterWidth;
+    // 1. Draw History Lines
+    for (int i = 0; i < displayHistory.size(); i++) {
+        DrawStringToDrones(displayHistory[i], i);
     }
 
-    // 2. Unused drones stay at their FIXED home position + ground offset
+    // 2. Draw Current Typing Line (Bottom-most allowed line)
+    DrawStringToDrones(displayText, maxDisplayLines - 1);
+
+    // 3. Handle Unused Drones (Background holding pattern vs Landed)
     for (int i = activeDroneCount; i < totalDrones; i++) {
-        drones[i].targetPosition = {
-            drones[i].homePosition.x + groundOffset.x,
-            drones[i].homePosition.y + groundOffset.y,
-            drones[i].homePosition.z + groundOffset.z
-        };
+        if (isSwarmActive) {
+            // Fly in a grid behind the display
+            int unusedIdx = i - activeDroneCount;
+            int cols = 20; // Width of the holding pattern
+            float localX = (unusedIdx % cols) * spacing;
+            float localY = (unusedIdx / cols) * spacing;
+            float localZ = -15.0f * spacing; // Push deep behind the display
+
+            Vector3 localPos = { localX, localY, localZ };
+            drones[i].targetPosition = Vector3Transform(localPos, transform);
+        } else {
+            // Land on the ground
+            drones[i].targetPosition = {
+                drones[i].homePosition.x + groundOffset.x,
+                drones[i].homePosition.y + groundOffset.y,
+                drones[i].homePosition.z + groundOffset.z
+            };
+        }
+    }
+}
+
+void ProcessTextIntoHistory(const std::string& input) {
+    if (input.empty()) return;
+
+    std::stringstream ss(input);
+    std::string word;
+    std::string currentLine = "";
+    int currentLineWidth = 0;
+    const int kDefaultCharWidth = 4;
+    const int kSpaceWidth = 4; // Width of a space
+
+    while (ss >> word) {
+        // Calculate word width
+        int wordWidth = 0;
+        for (char c : word) {
+            auto widthIt = charWidthMap.find(c);
+            wordWidth += (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
+        }
+
+        // Check if word fits on current line
+        if (currentLineWidth + wordWidth > maxDisplayColumns && !currentLine.empty()) {
+            displayHistory.push_back(currentLine);
+            currentLine = word + " ";
+            currentLineWidth = wordWidth + kSpaceWidth;
+        } else {
+            currentLine += word + " ";
+            currentLineWidth += wordWidth + kSpaceWidth;
+        }
+    }
+
+    if (!currentLine.empty()) {
+        displayHistory.push_back(currentLine);
+    }
+
+    // Enforce line limit (keep room for the typing line at the bottom)
+    int allowedHistoryLines = maxDisplayLines - 1;
+    while (displayHistory.size() > allowedHistoryLines) {
+        displayHistory.erase(displayHistory.begin());
     }
 }
