@@ -89,6 +89,7 @@ void Runner::Initialize() {
 
 void Runner::Update()
 {
+
     // CAMERA
     camera.Update();
     float cameraPos[3] = { camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z };
@@ -100,16 +101,52 @@ void Runner::Update()
     light.position = lightPosition;     // object gives actual light position
     UpdateLightValues(shader, light);   // updates the light shader
 
+    // --- GLOBAL CONTROLS (Works in any mode) ---
+
     // TOGGLES CURSOR
     if (IsKeyPressed(KEY_TAB)) {
         tabPressed = !tabPressed;
         if (tabPressed) EnableCursor();
         else DisableCursor(); // Hides and disables cursor
     }
+
     // Toggle typing mode
     if (IsKeyPressed(KEY_F1)) toggleWrite = !toggleWrite;
 
-    // if typing is true
+    // F2 Reset Ground Position Drone
+    if (IsKeyPressed(KEY_F2)) {
+        groundOffset = {0,0,0};
+        AssignDroneTargets();
+    }
+
+    // F3 Reset Display Grid
+    if (IsKeyPressed(KEY_F3)) {
+        displayOffset = {0, 10, 0};
+        displayRotation = {0, 0, 0};
+        AssignDroneTargets();
+    }
+
+    // If characters are fully formed and there is text on screen
+    if (IsKeyPressed(KEY_F4)) {
+        // Generate a random RGB color combination
+        displayLightColor = {
+            (unsigned char)GetRandomValue(50, 255), // R
+            (unsigned char)GetRandomValue(50, 255), // G
+            (unsigned char)GetRandomValue(50, 255), // B
+            255                                     // Alpha
+        };
+    } else {
+        displayLightColor = WHITE;
+        // Optional: You can set displayLightColor to a "moving" color like WHITE
+        // while they are flying into position, then F4 changes it once they arrive.
+    }
+
+    // F5 Liftoff and Land
+    if (IsKeyPressed(KEY_F5)) { isSwarmActive = !isSwarmActive; AssignDroneTargets(); }
+
+    //
+    // Typing Mode
+    //
     if (toggleWrite) {
 
         // DRONE TEXT
@@ -135,11 +172,14 @@ void Runner::Update()
             textChanged = true; // condition is met to update drone
         }
 
-        // Handle Enter Key (Submit Line)
+        // Handle Enter Key
         if (IsKeyPressed(KEY_ENTER) && !displayText.empty()) {
-            ProcessTextIntoHistory(displayText);
-            displayText = ""; // Clear input box
-            textChanged = true;
+            // Check if it's not just a string of empty spaces
+            if (displayText.find_first_not_of(' ') != std::string::npos) {
+                rawTextHistory.push_back(displayText);
+                displayText = ""; // Clear input box
+                textChanged = true;
+            }
         }
 
         // If the text changed, recalculate where the drones should fly
@@ -195,40 +235,32 @@ void Runner::Update()
             AssignDroneTargets();
         }
 
-        // F2 & F3: RESETS
-        if (IsKeyPressed(KEY_F2)) {
-            displayOffset = { 0.0f, 10.0f, 0.0f };
-            displayRotation = { 0.0f, 0.0f, 0.0f };
-            displayChanged = true;
-        }
-        if (IsKeyPressed(KEY_F3)) {
-            groundOffset = { 0.0f, 0.0f, 0.0f };
-            groundChanged = true;
-        }
+
 
         // DRONE COUNT CONTROL (- and = keys)
-        if (IsKeyPressed(KEY_EQUAL)) { // Increase rows
+              // Drone Light Spread Controls (, and .)
+        if (IsKeyDown(KEY_PERIOD)) lightSpread += 1.0f * GetFrameTime();
+        if (IsKeyDown(KEY_COMMA) && lightSpread > 0.1f) lightSpread -= 1.0f * GetFrameTime();
+
+        // Display Width Controls ([ and ])
+        if (IsKeyPressed(KEY_RIGHT_BRACKET)) { gridWidth += 5; AssignDroneTargets(); }
+        if (IsKeyPressed(KEY_LEFT_BRACKET) && gridWidth > 10) { gridWidth -= 5; AssignDroneTargets(); }
+
+        // Display Lines Controls (Page Up / Page Down)
+        if (IsKeyPressed(KEY_PAGE_UP)) { gridLines++; AssignDroneTargets(); }
+        if (IsKeyPressed(KEY_PAGE_DOWN) && gridLines > 1) { gridLines--; AssignDroneTargets(); }
+
+        // Drone Count Controls (- and =)
+        if (IsKeyPressed(KEY_EQUAL)) {
             totalDroneRow++;
             totalDrones = totalDroneColumn * totalDroneRow;
             CreateDrones(totalDrones, totalDroneColumn, totalDroneRow);
             AssignDroneTargets();
         }
-        if (IsKeyPressed(KEY_MINUS) && totalDroneRow > 1) { // Decrease rows
+        if (IsKeyPressed(KEY_MINUS) && totalDroneRow > 1) {
             totalDroneRow--;
             totalDrones = totalDroneColumn * totalDroneRow;
             CreateDrones(totalDrones, totalDroneColumn, totalDroneRow);
-            AssignDroneTargets();
-        }
-
-        // LIFT OFF BY ROWS (PageUp / PageDown)
-        if (IsKeyPressed(KEY_PAGE_UP)) {
-            activeDroneLimit += totalDroneColumn; // Allow one more row to fly
-            if (activeDroneLimit > totalDrones) activeDroneLimit = totalDrones;
-            AssignDroneTargets();
-        }
-        if (IsKeyPressed(KEY_PAGE_DOWN)) {
-            activeDroneLimit -= totalDroneColumn; // Ground one row
-            if (activeDroneLimit < 0) activeDroneLimit = 0;
             AssignDroneTargets();
         }
 
@@ -239,11 +271,6 @@ void Runner::Update()
         // if (IsKeyDown(KEY_N)) { groundOffset.y += 10.0f * GetFrameTime(); groundChanged = true; }
         if (IsKeyDown(KEY_C)) { groundOffset.z -= 10.0f * GetFrameTime(); groundChanged = true; }   // originally M
         if (IsKeyDown(KEY_V)) { groundOffset.z += 10.0f * GetFrameTime(); groundChanged = true; }   // originally comma
-
-        // DISPLAY TRANSFORM CONTROLS (From Previous Code)
-        if (IsKeyDown(KEY_UP))    { displayOffset.y += 10.0f * GetFrameTime(); displayChanged = true; }
-        if (IsKeyDown(KEY_DOWN))  { displayOffset.y -= 10.0f * GetFrameTime(); displayChanged = true; }
-        // ... (Keep your other Up/Down/Left/Right/O/L/R/F/U/J/C/V display controls here) ...
 
         // Apply spatial changes
         if (displayChanged || groundChanged) {
@@ -266,18 +293,6 @@ void Runner::Update()
             }
         }
 
-        if (allLanded) {
-            if (IsKeyPressed(KEY_SPACE)) {
-                // Cycle through colors
-                static int colorIdx = 0;
-                Color palette[] = { ORANGE, RED, GREEN, BLUE, MAGENTA, YELLOW, RAYWHITE };
-                colorIdx = (colorIdx + 1) % 7;
-                currentLightColor = palette[colorIdx];
-            }
-        } else {
-            currentLightColor = ORANGE; // Default flight color
-        }
-
         // DISPLAY DRONES COLOR CONTROL (F4)
         bool displayComplete = true;
 
@@ -289,41 +304,6 @@ void Runner::Update()
             }
         }
 
-        // If characters are fully formed and there is text on screen
-        if (displayComplete && activeDroneCount > 0) {
-            if (IsKeyPressed(KEY_F4)) {
-                // Generate a random RGB color combination
-                displayLightColor = {
-                    (unsigned char)GetRandomValue(50, 255), // R
-                    (unsigned char)GetRandomValue(50, 255), // G
-                    (unsigned char)GetRandomValue(50, 255), // B
-                    255                                     // Alpha
-                };
-            }
-        } else {
-            // Optional: You can set displayLightColor to a "moving" color like WHITE
-            // while they are flying into position, then F4 changes it once they arrive.
-        }
-
-        // START AND END SWARM
-        if (IsKeyPressed(KEY_B)) { // START: Lift off
-            isSwarmActive = true;
-            AssignDroneTargets();
-        }
-        if (IsKeyPressed(KEY_N)) { // END: Land
-            isSwarmActive = false;
-            AssignDroneTargets();
-        }
-
-        // ADJUST DISPLAY SIZE/LINES
-        if (IsKeyPressed(KEY_RIGHT_BRACKET)) {
-            maxDisplayLines++;
-            AssignDroneTargets();
-        }
-        if (IsKeyPressed(KEY_LEFT_BRACKET) && maxDisplayLines > 1) {
-            maxDisplayLines--;
-            AssignDroneTargets(); // Will automatically crop history via ProcessTextIntoHistory on next enter, but updates visually now
-        }
         // Note: If you mutate displayRotation or displayOffset while text is active,
         // make sure to call AssignDroneTargets() to update the physical drones.
 
@@ -342,7 +322,7 @@ void Runner::Draw() {
     // 3D UI
     BeginMode3D(camera.GetCamera());    // ADD CAMERA
 
-    DrawSphere(lightPosition, 3, YELLOW);   // Sun light
+    DrawSphere(lightPosition, 2, YELLOW);   // Sun light
     DrawGround();   // custom grid + square ground + adjusted position
     DrawDisplay();
     DrawDrones();
@@ -365,24 +345,45 @@ void Runner::Shutdown() {
      ***************** Other Methods ******************
      *
 */
-void Runner::HUD() {
-    // 2D UI
-    // (optional) place before 3D UI to have it appear behind 3D UI
-    const char* currentFPS = TextFormat("FPS: %i", GetFPS());
-    DrawText(currentFPS, 10, 10, FONT_NORMAL, RAYWHITE);
-    DrawText("SMS Builder | TAB to hide cursor | F11 to Fullscreen | F1 to Write Mode", 10, 50, FONT_NORMAL, RAYWHITE);
-    DrawText("R/F X-axis rotate | T/G Move Drone | Y/H Move Sun ", 10, 90, FONT_NORMAL, RAYWHITE);DrawText(
-    TextFormat("Drone Count: %d | %d row by %d column | Cam Pos X: %.2f, Y: %.2f, Z: %.2f | Cam Target X: %.2f, Y: %.2f, Z: %.2f",
-        totalDrones, totalDroneRow, totalDroneColumn,
-        camera.GetCamera().position.x,
-        camera.GetCamera().position.y,
-        camera.GetCamera().position.z,
-        camera.GetCamera().target.x,
-        camera.GetCamera().target.y,
-        camera.GetCamera().target.z),
-    10, 130, FONT_NORMAL, RAYWHITE);
-    DrawText(TextFormat("Mode: %s | Display Text: %s", toggleWrite? "Write" : "No Write", displayText.c_str()), 10, 170, FONT_NORMAL, GREEN);
-    if (rayCollision.hit) DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30))/2, (int)(WINDOW_HEIGHT*0.1f), 30, GREEN);
+void Runner::HUD()
+{
+    const int x = 10;
+    int y = 10;
+    const int line = FONT_NORMAL + 5;
+    Color FONT_COLOR = WHITE;
+
+    DrawText(TextFormat("FPS: %i", GetFPS()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("SMS Builder", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("TAB - Hide Cursor", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("F11 - Toggle Fullscreen", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("F1 - Toggle Write Mode", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("F2 - Reset Ground ", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("F3 - Reset Display Grid", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("F4 - Change Drone Color", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("F5 - Toggle Lift/Land Drones", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("F6 - ", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("R / F - Rotate Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("U / J - Rotate Display (Y Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("T / G - Move Drone", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("Y / H - Move Sun", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(". / , - Increase / Decrease Light Spread", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("[ / ] - Decrease / Increase Display Width", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("Page Up / Down - Move Display Line", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("- / = - Decrease / Increase Drone Count", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Drone Count : %d", totalDrones), x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Grid        : %d Rows x %d Columns", totalDroneRow, totalDroneColumn), x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Camera Position : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z),
+        x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Camera Target   : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().target.x, camera.GetCamera().target.y, camera.GetCamera().target.z),
+        x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Mode : %s", toggleWrite ? "Write" : "No Write"),
+             x, y, FONT_NORMAL, WHITE); y += line;
+    DrawText(TextFormat("Display : %s", displayText.c_str()),
+             x, y, FONT_NORMAL, WHITE); y += line;
+    if (rayCollision.hit)
+        DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30)) / 2,
+            (int)(WINDOW_HEIGHT * 0.1f), 30, GREEN);
+
 }
 
 void Runner::DrawGround() {
@@ -421,7 +422,7 @@ void Runner::DrawDisplay() {
         Vector3 startWorld = Vector3Transform(startLocal, transform);
         Vector3 endWorld = Vector3Transform(endLocal, transform);
 
-        DrawLine3D(startWorld, endWorld, WHITE);
+        DrawLine3D(startWorld, endWorld, BLACK);
     }
 
     // Rows
@@ -434,7 +435,7 @@ void Runner::DrawDisplay() {
         Vector3 startWorld = Vector3Transform(startLocal, transform);
         Vector3 endWorld = Vector3Transform(endLocal, transform);
 
-        DrawLine3D(startWorld, endWorld, WHITE);
+        DrawLine3D(startWorld, endWorld, BLACK);
     }
 }
 

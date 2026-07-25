@@ -9,11 +9,6 @@
 #include "Settings.hpp"
 #include "Runner.hpp"
 
-
-// Initialize these new globals at the top of the file
-int activeDroneLimit = 0; // Starts at 0 (all grounded)
-Color currentLightColor = ORANGE;
-
 void HandlePicking()    // allows picking drone
 {
     // only allows left button click
@@ -78,13 +73,14 @@ void DrawDrones() {
     groundTransforms.reserve(drones.size() - activeDroneCount);
 
     for (int i = 0; i < drones.size(); i++) {
-        Matrix transform = MatrixTranslate(drones[i].position.x, drones[i].position.y, drones[i].position.z);
+        Matrix scale = MatrixScale(lightSpread, lightSpread, lightSpread);
+        Matrix trans = MatrixTranslate(drones[i].position.x, drones[i].position.y, drones[i].position.z);
+        Matrix finalTransform = MatrixMultiply(scale, trans); // Applies scaling, then positioning
 
-        // Separate active (display) drones from inactive (ground) drones
         if (i < activeDroneCount) {
-            displayTransforms.push_back(transform);
+            displayTransforms.push_back(finalTransform);
         } else {
-            groundTransforms.push_back(transform);
+            groundTransforms.push_back(finalTransform);
         }
 
         if (drones[i].selected) {
@@ -198,13 +194,16 @@ void AssignDroneTargets() {
     const int kDefaultCharWidth = 4;
     Matrix transform = GetDisplayTransform();
 
-    // Helper lambda to draw a specific string on a specific line index
-    auto DrawStringToDrones = [&](const std::string& textStr, int lineIndex) {
+    // 1. Get the perfectly wrapped text for the current width
+    std::vector<std::string> displayLines = GetWrappedDisplayLines();
+
+    // 2. Draw the lines top-to-bottom
+    for (int i = 0; i < displayLines.size(); i++) {
+        std::string textStr = displayLines[i];
         int currentColumnOffset = 0;
 
-        // Calculate Y position for this line (Top-down layout)
-        // Highest line (0) is at the top.
-        float localY = ((maxDisplayLines - 1) - lineIndex) * lineVerticalSpacing;
+        // Calculate Y position for this line (Highest index is bottom line)
+        float localY = ((gridLines - 1) - i) * (7 * spacing); // Assumes font height is ~7 spacing units
 
         for (char c : textStr) {
             auto pixelsIt = charPixelMap.find(c);
@@ -212,7 +211,7 @@ void AssignDroneTargets() {
                 for (const auto& pixel : pixelsIt->second) {
                     if (pixel.droneOn && activeDroneCount < totalDrones && activeDroneCount < activeDroneLimit) {
 
-                        float invertedRow = gridHeight - pixel.rowIndex;
+                        float invertedRow = 7 - pixel.rowIndex; // Assuming 7 is char height
                         float localX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
                         float finalLocalY = localY + ((spacing * invertedRow) - (spacing / 2.0f));
 
@@ -225,30 +224,20 @@ void AssignDroneTargets() {
             auto widthIt = charWidthMap.find(c);
             currentColumnOffset += (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
         }
-    };
-
-    // 1. Draw History Lines
-    for (int i = 0; i < displayHistory.size(); i++) {
-        DrawStringToDrones(displayHistory[i], i);
     }
 
-    // 2. Draw Current Typing Line (Bottom-most allowed line)
-    DrawStringToDrones(displayText, maxDisplayLines - 1);
-
-    // 3. Handle Unused Drones (Background holding pattern vs Landed)
+    // 3. Handle Unused Drones
     for (int i = activeDroneCount; i < totalDrones; i++) {
         if (isSwarmActive) {
-            // Fly in a grid behind the display
-            int unusedIdx = i - activeDroneCount;
-            int cols = 20; // Width of the holding pattern
-            float localX = (unusedIdx % cols) * spacing;
-            float localY = (unusedIdx / cols) * spacing;
+            // FIXED AIRBORNE HOME: calculate pattern using absolute 'i' so they never shuffle
+            int holdingCols = 30; // How wide the holding pattern is behind the display
+            float localX = (i % holdingCols) * spacing;
+            float localY = (i / holdingCols) * spacing;
             float localZ = -15.0f * spacing; // Push deep behind the display
 
             Vector3 localPos = { localX, localY, localZ };
             drones[i].targetPosition = Vector3Transform(localPos, transform);
         } else {
-            // Land on the ground
             drones[i].targetPosition = {
                 drones[i].homePosition.x + groundOffset.x,
                 drones[i].homePosition.y + groundOffset.y,
@@ -258,42 +247,50 @@ void AssignDroneTargets() {
     }
 }
 
-void ProcessTextIntoHistory(const std::string& input) {
-    if (input.empty()) return;
-
-    std::stringstream ss(input);
-    std::string word;
-    std::string currentLine = "";
-    int currentLineWidth = 0;
+std::vector<std::string> GetWrappedDisplayLines() {
+    std::vector<std::string> wrappedLines;
     const int kDefaultCharWidth = 4;
-    const int kSpaceWidth = 4; // Width of a space
+    const int kSpaceWidth = 4;
+    int pixelMaxWidth = gridWidth * spacing; // Convert column width to pixel width
 
-    while (ss >> word) {
-        // Calculate word width
-        int wordWidth = 0;
-        for (char c : word) {
-            auto widthIt = charWidthMap.find(c);
-            wordWidth += (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
+    // Lambda to process a single long string into multiple wrapped lines
+    auto wrapString = [&](const std::string& str) {
+        std::stringstream ss(str);
+        std::string word;
+        std::string currentLine = "";
+        int currentLineWidth = 0;
+
+        while (ss >> word) {
+            int wordWidth = 0;
+            for (char c : word) {
+                auto widthIt = charWidthMap.find(c);
+                wordWidth += (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
+            }
+
+            if (currentLineWidth + wordWidth > pixelMaxWidth && !currentLine.empty()) {
+                wrappedLines.push_back(currentLine);
+                currentLine = word + " ";
+                currentLineWidth = wordWidth + kSpaceWidth;
+            } else {
+                currentLine += word + " ";
+                currentLineWidth += wordWidth + kSpaceWidth;
+            }
         }
+        if (!currentLine.empty()) wrappedLines.push_back(currentLine);
+    };
 
-        // Check if word fits on current line
-        if (currentLineWidth + wordWidth > maxDisplayColumns && !currentLine.empty()) {
-            displayHistory.push_back(currentLine);
-            currentLine = word + " ";
-            currentLineWidth = wordWidth + kSpaceWidth;
-        } else {
-            currentLine += word + " ";
-            currentLineWidth += wordWidth + kSpaceWidth;
-        }
+    // 1. Process all past exchanges
+    for (const auto& historyStr : rawTextHistory) {
+        wrapString(historyStr);
     }
 
-    if (!currentLine.empty()) {
-        displayHistory.push_back(currentLine);
+    // 2. Process current typing
+    wrapString(displayText);
+
+    // 3. Keep only the bottom-most lines based on your gridLines limit
+    while (wrappedLines.size() > gridLines) {
+        wrappedLines.erase(wrappedLines.begin());
     }
 
-    // Enforce line limit (keep room for the typing line at the bottom)
-    int allowedHistoryLines = maxDisplayLines - 1;
-    while (displayHistory.size() > allowedHistoryLines) {
-        displayHistory.erase(displayHistory.begin());
-    }
+    return wrappedLines;
 }

@@ -46,11 +46,10 @@ inline Light light; // create light
 inline Material matInstances;   // instances for drone
 
 // LIGHT
-inline Vector3 lightPosition = {gridSize * spacing/2 ,30,gridSize * spacing/2};
+inline Vector3 lightPosition = {gridSize * spacing/2 ,60,gridSize * spacing/2};
 
 // RUNNER :: DRAW DISPLAY
 inline float gridWidth = 35;   // approx 3-4 col per character, 35 columns per line to represent 10 characters
-inline int gridLines = 3;      // how many lines to represent
 inline float gridHeight = 7 * gridLines;   // guaranteed 7 rows per line
 inline float minHeight = 10 * spacing;      // height of the display
 inline float angle = 45.0f * DEG2RAD; // angle of the display, 0 is vertical, DEG2RAD is degree to radians
@@ -82,3 +81,15 @@ extern std::vector<std::string> displayHistory;
 extern int maxDisplayLines;       // Total lines (including input line)
 extern int maxDisplayColumns;     // How many character columns before word-wrap
 extern float lineVerticalSpacing; // Spacing between lines
+
+// Swarm & Light Settings
+extern bool isSwarmActive;
+extern float lightSpread; // Controls LED sphere size/spread
+
+// Dynamic Text Settings
+extern std::vector<std::string> rawTextHistory; // Stores actual pressed enter strings
+extern int gridLines; // Max lines to display vertically
+
+// Initialize these new globals at the top of the file
+inline int activeDroneLimit = 0; // Starts at 0 (all grounded)
+inline Color currentLightColor = ORANGE;

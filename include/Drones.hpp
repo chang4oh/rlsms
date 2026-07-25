@@ -55,4 +55,11 @@ void MoveDrones();      // allows to move drones
 void AnimateDrones();   // does lerp from pos to target Vector3
 void AssignDroneTargets();  // assigning target and repositioning
 void LoadFontData();    // loads the font csv
-void ProcessTextIntoHistory(const std::string& input); // display holds text history
+// void ProcessTextIntoHistory(const std::string& input); // display holds text history
+std::vector<std::string> GetWrappedDisplayLines();
+
+
+inline float lightSpread = 1.0f; // Default 1x scale
+
+inline std::vector<std::string> rawTextHistory;
+inline int gridLines = 3;
