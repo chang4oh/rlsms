@@ -15,8 +15,7 @@ void HandlePicking()    // allows picking drone
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
 
         // converts 2D mouse position into 3D ray using the camera's projection
-        ray = GetScreenToWorldRay(GetMousePosition(), camera.GetCamera());
-
+        ray = GetMouseRay(GetMousePosition(), camera.GetCamera());
         // clears all drone selection
         for (Drones& drone : drones) drone.selected = false;
 
