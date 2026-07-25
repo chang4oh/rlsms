@@ -101,20 +101,6 @@ void DrawDrones() {
     }
 }
 
-void MoveDrones() {
-
-    // if (IsKeyDown(KEY_T)) {
-    //     for (Drones& drone : drones) {
-    //         drone.position.y += 10 * GetFrameTime();
-    //     }
-    // }
-    // else if (IsKeyDown(KEY_G)) {
-    //     for (Drones& drone : drones) {
-    //         drone.position.y -= 10 * GetFrameTime();
-    //     }
-    // }
-}
-
 void AnimateDrones() {
     for (int i = 0; i < totalDrones; i++) {
         float currentSpeed = speedFlight; // Default to fast flight
@@ -134,49 +120,84 @@ void AnimateDrones() {
         drones[i].position.z = Lerp(drones[i].position.z, drones[i].targetPosition.z, frameSpeed);
     }
 }
+std::vector<std::string> ParseCSVLine(const std::string& line) {
+    std::vector<std::string> result;
+    std::string field;
+    bool inQuotes = false;
+
+    for (size_t i = 0; i < line.size(); i++) {
+        char c = line[i];
+
+        if (c == '"') {
+            inQuotes = !inQuotes;
+        }
+        else if (c == ',' && !inQuotes) {
+            result.push_back(field);
+            field.clear();
+        }
+        else {
+            field += c;
+        }
+    }
+
+    result.push_back(field);
+    return result;
+}
 
 void LoadFontData() {
     std::ifstream file("drone_font_clean.csv");
     if (!file.is_open()) {
-        file.open("../drone_font_clean.csv"); // Fallback for CLion debug folder
+        file.open("../drone_font_clean.csv");
     }
 
     if (!file.is_open()) {
         TraceLog(LOG_ERROR, "CRITICAL ERROR: Could not find drone_font_clean.csv!");
-        return; // Exit early
+        return;
     }
 
     std::string line;
 
-    // Skip the header line
+    // Skip header
     std::getline(file, line);
 
     while (std::getline(file, line)) {
-        std::stringstream ss(line);
-        std::string token;
+        auto tokens = ParseCSVLine(line);
+        if (tokens.size() < 9) continue;
+
         FontPixel pixel;
 
-        int col = 0;
-        while (std::getline(ss, token, ',')) {
-            if (col == 1) {
-                std::string cleanChar = "";
-                for (char ch : token) {
-                    if (ch != '"') cleanChar += ch;
-                }
-                if (!cleanChar.empty()) pixel.character = cleanChar[0];
-            }
-            if (col == 5) pixel.rowIndex = std::stoi(token);
-            if (col == 6) pixel.colIndex = std::stoi(token);
-            if (col == 8) {
-                pixel.droneOn = (token.find("TRUE") != std::string::npos);
-            }
-            col++;
+        // tokens:
+        // 0 = font
+        // 1 = character (quoted)
+        // 2 = char_code
+        // 3 = rows
+        // 4 = cols
+        // 5 = row_index
+        // 6 = col_index
+        // 7 = value
+        // 8 = drone_on
+
+        std::string charField = tokens[1];
+
+        // Remove surrounding quotes if present
+        if (!charField.empty() && charField.front() == '"' && charField.back() == '"') {
+            charField = charField.substr(1, charField.size() - 2);
         }
+
+        // Character is the LAST non-quote character
+        if (!charField.empty()) {
+            pixel.character = charField.back();
+        }
+
+        pixel.rowIndex = std::stoi(tokens[5]);
+        pixel.colIndex = std::stoi(tokens[6]);
+        pixel.droneOn = (tokens[8] == "TRUE");
+
         fontData.push_back(pixel);
     }
 
-    // --- Precompute per-character pixel lists and widths ---
-    const int kCharSpacing = 1; // gap between characters, in columns
+    // Precompute widths
+    const int kCharSpacing = 1;
 
     for (const auto& pixel : fontData) {
         charPixelMap[pixel.character].push_back(pixel);

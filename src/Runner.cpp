@@ -119,6 +119,8 @@ void Runner::Update()
         AssignDroneTargets();
     }
 
+    // Note: If you mutate displayRotation or displayOffset while text is active,
+    // make sure to call AssignDroneTargets() to update the physical drones.
     // F3 Reset Display Grid
     if (IsKeyPressed(KEY_F3)) {
         displayOffset = {0, 10, 0};
@@ -126,7 +128,7 @@ void Runner::Update()
         AssignDroneTargets();
     }
 
-    // If characters are fully formed and there is text on screen
+    // F4 Change Drone Color
     if (IsKeyPressed(KEY_F4)) {
         // Generate a random RGB color combination
         displayLightColor = {
@@ -163,9 +165,6 @@ void Runner::Update()
         }
 
         // Handle Backspace
-        static float backspaceTimer = 0.0f;
-        static float backspaceDelay = 0.1f; // Initial delay in seconds before repeating
-
         if (IsKeyPressed(KEY_BACKSPACE) && !displayText.empty())
         {
             displayText.pop_back();
@@ -198,9 +197,6 @@ void Runner::Update()
 
         // DRONE PICKING
         HandlePicking();
-
-        // DRONE MOVING
-        // MoveDrones();   // T up, G down
 
         // MOVE DISPLAY GRID
         // MOVE BY X-axis
@@ -238,7 +234,7 @@ void Runner::Update()
 
 
         // DRONE COUNT CONTROL (- and = keys)
-              // Drone Light Spread Controls (, and .)
+        // Drone Light Spread Controls (, and .)
         if (IsKeyDown(KEY_PERIOD)) lightSpread += 1.0f * GetFrameTime();
         if (IsKeyDown(KEY_COMMA) && lightSpread > 0.1f) lightSpread -= 1.0f * GetFrameTime();
 
@@ -267,46 +263,13 @@ void Runner::Update()
         // GROUND POSITION CONTROL (Z, X, B, N, M, Comma)
         if (IsKeyDown(KEY_Z)) { groundOffset.x -= 10.0f * GetFrameTime(); groundChanged = true; }
         if (IsKeyDown(KEY_X)) { groundOffset.x += 10.0f * GetFrameTime(); groundChanged = true; }
-        // if (IsKeyDown(KEY_B)) { groundOffset.y -= 10.0f * GetFrameTime(); groundChanged = true; }
-        // if (IsKeyDown(KEY_N)) { groundOffset.y += 10.0f * GetFrameTime(); groundChanged = true; }
-        if (IsKeyDown(KEY_C)) { groundOffset.z -= 10.0f * GetFrameTime(); groundChanged = true; }   // originally M
-        if (IsKeyDown(KEY_V)) { groundOffset.z += 10.0f * GetFrameTime(); groundChanged = true; }   // originally comma
+        if (IsKeyDown(KEY_C)) { groundOffset.z -= 10.0f * GetFrameTime(); groundChanged = true; }
+        if (IsKeyDown(KEY_V)) { groundOffset.z += 10.0f * GetFrameTime(); groundChanged = true; }
 
         // Apply spatial changes
         if (displayChanged || groundChanged) {
             AssignDroneTargets();
         }
-
-        // LIGHTS CONTROL (Spacebar cycles colors when all grounded)
-        bool allLanded = true;
-        for (const auto& drone : drones) {
-            // Check if distance between current pos and home pos + offset is extremely small
-            Vector3 targetHome = {
-                drone.homePosition.x + groundOffset.x,
-                drone.homePosition.y + groundOffset.y,
-                drone.homePosition.z + groundOffset.z
-            };
-
-            if (Vector3Distance(drone.position, targetHome) > 0.5f) {
-                allLanded = false;
-                break;
-            }
-        }
-
-        // DISPLAY DRONES COLOR CONTROL (F4)
-        bool displayComplete = true;
-
-        // Check if all active display drones have reached their targets
-        for (int i = 0; i < activeDroneCount; i++) {
-            if (Vector3Distance(drones[i].position, drones[i].targetPosition) > 0.5f) {
-                displayComplete = false;
-                break;
-            }
-        }
-
-        // Note: If you mutate displayRotation or displayOffset while text is active,
-        // make sure to call AssignDroneTargets() to update the physical drones.
-
     }
 
     // THE ANIMATION LOOP
@@ -361,7 +324,6 @@ void Runner::HUD()
     DrawText("F3 - Reset Display Grid", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("F4 - Change Drone Color", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("F5 - Toggle Lift/Land Drones", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("F6 - ", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("R / F - Rotate Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("U / J - Rotate Display (Y Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("T / G - Move Drone", x, y, FONT_NORMAL, FONT_COLOR); y += line;
@@ -375,6 +337,10 @@ void Runner::HUD()
     DrawText(TextFormat("Camera Position : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z),
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Camera Target   : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().target.x, camera.GetCamera().target.y, camera.GetCamera().target.z),
+        x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Land Drone Position : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z),
+        x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Display Position  : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().target.x, camera.GetCamera().target.y, camera.GetCamera().target.z),
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Mode : %s", toggleWrite ? "Write" : "No Write"),
              x, y, FONT_NORMAL, WHITE); y += line;

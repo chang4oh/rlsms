@@ -51,7 +51,6 @@ inline float lineVerticalSpacing = 15.0f; // Height distance between text rows
 void CreateDrones(int total, int colX, int rowZ);    // initializes drones
 void HandlePicking();   // allows drone selection
 void DrawDrones();      // draws drone model in 3D
-void MoveDrones();      // allows to move drones
 void AnimateDrones();   // does lerp from pos to target Vector3
 void AssignDroneTargets();  // assigning target and repositioning
 void LoadFontData();    // loads the font csv
