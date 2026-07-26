@@ -1,0 +1,98 @@
+#pragma once
+#include <vector>
+#include <string>
+#include <unordered_map>
+#include "raylib.h"
+#include "Drone.h"
+
+struct FontPixel {
+    char character;
+    int rowIndex;
+    int colIndex;
+    bool droneOn;
+};
+
+class DroneSwarm {
+private:
+    std::vector<Drone> drones;
+    
+    int totalDrones;
+    int totalDroneRow;
+    int totalDroneColumn;
+    int activeDroneLimit;
+    int activeDroneCount;
+
+    bool isSwarmActive;
+    float speedLiftoff;
+    float speedFlight;
+    float speedLanding;
+    float lightSpread;
+
+    Color currentLightColor;
+    Color displayLightColor;
+
+    // Display & Grid Config
+    float spacing;
+    float radius;
+    int gridLines;
+    float gridWidth;
+    float gridHeight;
+
+    Vector3 groundOffset;
+    Vector3 displayOffset;
+    Vector3 displayRotation;
+
+    // Font & Text
+    std::vector<FontPixel> fontData;
+    std::unordered_map<char, std::vector<FontPixel>> charPixelMap;
+    std::unordered_map<char, int> charWidthMap;
+    std::string displayText;
+    std::vector<std::string> rawTextHistory;
+
+    // Rendering Data
+    Mesh sphereMesh;
+    Model sphereModel;
+    Material matInstances;
+
+    std::vector<std::string> ParseCSVLine(const std::string& line);
+    std::vector<std::string> GetWrappedDisplayLines();
+
+public:
+    DroneSwarm();
+    ~DroneSwarm();
+
+    void InitializeGraphics(Shader shader, float droneSpacing, float droneRadius, int slices);
+    void LoadFontData(const std::string& filepath);
+    
+    void CreateDrones(int totalCol, int totalRow);
+    void AssignDroneTargets();
+    void AnimateDrones();
+    void DrawDrones();
+    void DrawDisplayGrid();
+    bool HandlePicking(Ray ray); // Returns true if a drone was picked
+
+    // Input Handling / Mutations
+    void ToggleSwarm();
+    void ResetGround();
+    void ResetDisplay();
+    void RandomizeColor();
+    
+    void AddDisplayOffset(Vector3 delta);
+    void AddDisplayRotation(Vector3 delta);
+    void AddGroundOffset(Vector3 delta);
+    void AdjustGridWidth(int delta);
+    void AdjustGridLines(int delta);
+    void AdjustDroneCount(int rowDelta);
+    void AdjustLightSpread(float delta);
+
+    void ProcessTyping(int key);
+    void ProcessBackspace();
+    void ProcessEnter();
+
+    // Getters for HUD
+    int GetTotalDrones() const { return totalDrones; }
+    int GetGridRows() const { return totalDroneRow; }
+    int GetGridCols() const { return totalDroneColumn; }
+    std::string GetDisplayText() const { return displayText; }
+    Matrix GetDisplayTransform() const;
+};

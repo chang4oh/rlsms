@@ -21,8 +21,8 @@ set(SOURCE_FILES
         main.cpp
         src/Runner.cpp
         src/MyCamera.cpp
-        src/Drones.cpp
-
+        src/Drone.cpp
+        src/DroneSwarm.cpp
 )
 # rlsms link executable, main.cpp
 add_executable(rlsms ${SOURCE_FILES})

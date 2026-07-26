@@ -3,7 +3,7 @@
  *  Description: 3D view camera with free movement
  *  CameraControl camera is initiated located on Runner.hpp
  */
-#include "MyCamera.hpp"
+#include "MyCamera.h"
 
 MyCamera::MyCamera()
 {

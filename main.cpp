@@ -5,7 +5,7 @@
  *  Description: main file, calls a runner
  */
 
-#include "Runner.hpp"
+#include "Runner.h"
 
 int main() {
     // Runner class object
