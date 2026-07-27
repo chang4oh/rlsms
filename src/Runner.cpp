@@ -145,12 +145,12 @@ void Runner::HUD()
     DrawText(TextFormat("FPS: %i", GetFPS()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("SMS Builder", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("TAB - Hide Cursor", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("F11 - Toggle Fullscreen", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("F1 - Toggle Write Mode", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("F2 - Reset Ground ", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("F3 - Reset Display Grid", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("F4 - Change Drone Color", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("F5 - Toggle Lift/Land Drones", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("F11 - Toggle Fullscreen", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("R / F - Rotate Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("U / J - Rotate Display (Y Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("Z X C V - Move Drone", x, y, FONT_NORMAL, FONT_COLOR); y += line;
@@ -168,21 +168,25 @@ void Runner::HUD()
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Camera Target   : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().target.x, camera.GetCamera().target.y, camera.GetCamera().target.z),
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText(TextFormat("Land Drone Position : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z),
+    DrawText(TextFormat("Ground Drone Grid Position : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z),
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText(TextFormat("Display Position  : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().target.x, camera.GetCamera().target.y, camera.GetCamera().target.z),
+    DrawText(TextFormat("Display Grid Position  : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().target.x, camera.GetCamera().target.y, camera.GetCamera().target.z),
+        x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Display Grid Angle  : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().target.x, camera.GetCamera().target.y, camera.GetCamera().target.z),
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Mode : %s", toggleWrite ? "Write" : "No Write"),
-             x, y, FONT_NORMAL, WHITE); y += line;
+        (WINDOW_WIDTH - MeasureText("BOX SELECTED", FONT_NORMAL)) / 2,
+   (int)(WINDOW_HEIGHT * 0.5f + FONT_NORMAL), FONT_NORMAL, GREEN);
 
     // Updated to retrieve displayText from DroneSwarm
     DrawText(TextFormat("Display : %s", swarm.GetDisplayText().c_str()),
-             x, y, FONT_NORMAL, WHITE); y += line;
+    (WINDOW_WIDTH - MeasureText("BOX SELECTED", FONT_NORMAL)) / 2,
+   (int)(WINDOW_HEIGHT * 0.5f), FONT_NORMAL, GREEN);
 
     // Updated to use the local boolean instead of the old global struct
     if (boxSelected) {
-        DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", 30)) / 2,
-            (int)(WINDOW_HEIGHT * 0.1f), 30, GREEN);
+        DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", FONT_NORMAL)) / 2,
+            (int)(WINDOW_HEIGHT * 0.1f), FONT_NORMAL, GREEN);
     }
 }
 void Runner::Shutdown() {

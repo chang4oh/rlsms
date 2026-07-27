@@ -56,39 +56,70 @@ Matrix DroneSwarm::GetDisplayTransform() const {
 }
 
 void DroneSwarm::AssignDroneTargets() {
+    // [ANNOTATION]
+    // Reset the counter every time we type or move the grid.
+    // This allows us to re-evaluate exactly how many drones are needed for the current text.
     activeDroneCount = 0;
     const int kDefaultCharWidth = 4;
+
+    // Grab the 3D position and rotation of the display grid
     Matrix transform = GetDisplayTransform();
 
+    // Process raw text into perfectly wrapped 2D strings
     std::vector<std::string> displayLines = GetWrappedDisplayLines();
 
+    // -------------------------------------------------------------
+    // 1. ASSIGN TARGETS FOR TEXT DRONES
+    // -------------------------------------------------------------
     for (int i = 0; i < displayLines.size(); i++) {
         std::string textStr = displayLines[i];
         int currentColumnOffset = 0;
+
+        // Calculate Y position for this line (Highest index is bottom line)
         float localY = ((gridLines - 1) - i) * (7 * spacing);
 
         for (char c : textStr) {
             auto pixelsIt = charPixelMap.find(c);
             if (pixelsIt != charPixelMap.end()) {
                 for (const auto& pixel : pixelsIt->second) {
+
+                    // Limit constraint - ensure we don't exceed total drones
                     if (pixel.droneOn && activeDroneCount < totalDrones && activeDroneCount < activeDroneLimit) {
+
+                        // Map 2D pixel to local 3D display grid space
                         float invertedRow = 7 - pixel.rowIndex;
                         float localX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
                         float finalLocalY = localY + ((spacing * invertedRow) - (spacing / 2.0f));
 
                         Vector3 localPos = { localX, finalLocalY, 0.0f };
-                        drones[activeDroneCount].SetTargetPosition(Vector3Transform(localPos, transform));
+
+                        // [ANNOTATION] THE CONSTRAINT FIX
+                        // We must enforce the isSwarmActive constraint on text drones too!
+                        if (isSwarmActive) {
+                            // Swarm is flying: Go to the display grid
+                            drones[activeDroneCount].SetTargetPosition(Vector3Transform(localPos, transform));
+                        } else {
+                            // Swarm is landed: Stay on the ground, even though you are an "active" text drone
+                            Vector3 home = drones[activeDroneCount].GetHomePosition();
+                            drones[activeDroneCount].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
+                        }
+
                         activeDroneCount++;
                     }
                 }
             }
+            // Move offset for the next character
             auto widthIt = charWidthMap.find(c);
             currentColumnOffset += (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
         }
     }
 
+    // -------------------------------------------------------------
+    // 2. ASSIGN TARGETS FOR UNUSED DRONES
+    // -------------------------------------------------------------
     for (int i = activeDroneCount; i < totalDrones; i++) {
         if (isSwarmActive) {
+            // [ANNOTATION] Swarm is flying, so unused drones go to the airborne holding pattern behind the text
             int holdingCols = 30;
             float localX = (i % holdingCols) * spacing;
             float localY = (i / holdingCols) * spacing;
@@ -96,6 +127,7 @@ void DroneSwarm::AssignDroneTargets() {
             Vector3 localPos = { localX, localY, localZ };
             drones[i].SetTargetPosition(Vector3Transform(localPos, transform));
         } else {
+            // [ANNOTATION] Swarm is landed, so unused drones stay on the ground
             Vector3 home = drones[i].GetHomePosition();
             drones[i].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
         }
