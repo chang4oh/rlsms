@@ -9,7 +9,7 @@ DroneSwarm::DroneSwarm() :
     activeDroneLimit(0), activeDroneCount(0), isSwarmActive(false),
     lightSpread(1.0f),
     currentLightColor(ORANGE), displayLightColor(MAGENTA),
-    spacing(1.5f), radius(0.25f), gridLines(3), gridWidth(35.0f), gridHeight(21.0f),
+    spacing(1.5f), radius(0.25f), gridLines(3), gridWidth(0), gridHeight(0),
     groundOffset({0.0f, 0.0f, 0.0f}), displayOffset({0.0f, 10.0f, 0.0f}),
     displayRotation({0.0f, 0.0f, 0.0f}), scrollIndex(0)
 {}
@@ -165,8 +165,8 @@ void DroneSwarm::DrawDrones() {
 
 void DroneSwarm::DrawDisplayGrid() {
     Matrix transform = GetDisplayTransform();
-    gridHeight = 7.0f * gridLines;
-
+    gridHeight = 7 * displayMaxLines;    // displayMaxLines adjusts height aka no. of lines to display
+    gridWidth = displayMaxWidth;
     for (int i = 0; i < gridWidth + 1; i++) {
         Vector3 startLocal = { spacing * i, 0.0f, 0.0f };
         Vector3 endLocal = { spacing * i, spacing * gridHeight, 0.0f };

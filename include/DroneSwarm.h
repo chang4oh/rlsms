@@ -101,4 +101,10 @@ public:
     int GetGridCols() const { return totalDroneColumn; }
     std::string GetDisplayText() const { return displayText; }
     Matrix GetDisplayTransform() const;
+
+    Vector3 GetGroundOffset() const { return groundOffset; }
+    Vector3 GetDisplayOffset() const { return displayOffset; }
+    Vector3 GetDisplayRotation() const { return displayRotation; }
+    int GetDisplayMaxLines() const { return displayMaxLines; }
+    int GetDisplayMaxWidth() const { return displayMaxWidth; }
 };

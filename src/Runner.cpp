@@ -88,8 +88,8 @@ void Runner::Update() {
         if (IsKeyDown(KEY_DOWN))  swarm.AddDisplayOffset({0, -dt, 0});
         if (IsKeyDown(KEY_RIGHT)) swarm.AddDisplayOffset({dt, 0, 0});
         if (IsKeyDown(KEY_LEFT))  swarm.AddDisplayOffset({-dt, 0, 0});
-        if (IsKeyDown(KEY_O))     swarm.AddDisplayOffset({0, 0, dt});
-        if (IsKeyDown(KEY_L))     swarm.AddDisplayOffset({0, 0, -dt});
+        if (IsKeyDown(KEY_I))     swarm.AddDisplayOffset({0, 0, dt});
+        if (IsKeyDown(KEY_K))     swarm.AddDisplayOffset({0, 0, -dt});
         
         float rt = 1.0f * GetFrameTime();
         if (IsKeyDown(KEY_R)) swarm.AddDisplayRotation({rt, 0, 0});
@@ -129,6 +129,13 @@ void Runner::Update() {
         if (IsKeyDown(KEY_X)) swarm.AddGroundOffset({dt, 0, 0});
         if (IsKeyDown(KEY_C)) swarm.AddGroundOffset({0, 0, -dt});
         if (IsKeyDown(KEY_V)) swarm.AddGroundOffset({0, 0, dt});
+
+        if (IsKeyPressed(KEY_P)) {
+            swarm.AdjustDisplayLines(1); // Increase max lines
+        }
+        if (IsKeyPressed(KEY_O)) {
+            swarm.AdjustDisplayLines(-1); // Decrease max lines
+        }
     }
 
     swarm.AnimateDrones();
@@ -173,42 +180,53 @@ void Runner::HUD()
     DrawText("F11 - Toggle Fullscreen", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("R / F - Rotate Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("U / J - Rotate Display (Y Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("I / K - Move Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("Z X C V - Move Drone", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("Y / H - Move Sun", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(". / , - Increase / Decrease Light Spread", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("[ / ] - Decrease / Increase Display Width", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("Page Up / Down - Move Display Line", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("O / P - Decrease / Increase Display Lines", x, y, FONT_NORMAL, GREEN); y += line; // Added new bind
+    DrawText("Page Up / Down - Scroll Chat History", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("- / = - Decrease / Increase Drone Count", x, y, FONT_NORMAL, FONT_COLOR); y += line;
 
-    // Updated to use DroneSwarm getters
+    // Swarm Data
     DrawText(TextFormat("Drone Count : %d", swarm.GetTotalDrones()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Grid        : %d Rows x %d Columns", swarm.GetGridRows(), swarm.GetGridCols()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Canvas Limit: %d Lines | %d Max Width", swarm.GetDisplayMaxLines(), swarm.GetDisplayMaxWidth()), x, y, FONT_NORMAL, GREEN); y += line;
 
+    // Camera Data
     DrawText(TextFormat("Camera Position : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z),
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Camera Target   : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().target.x, camera.GetCamera().target.y, camera.GetCamera().target.z),
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText(TextFormat("Ground Drone Grid Position : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z),
-        x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText(TextFormat("Display Grid Position  : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().target.x, camera.GetCamera().target.y, camera.GetCamera().target.z),
-        x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText(TextFormat("Display Grid Angle  : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().target.x, camera.GetCamera().target.y, camera.GetCamera().target.z),
-        x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText(TextFormat("Mode : %s", toggleWrite ? "Write" : "No Write"),
-        (WINDOW_WIDTH - MeasureText("BOX SELECTED", FONT_NORMAL)) / 2,
-   (int)(WINDOW_HEIGHT * 0.5f + FONT_NORMAL), FONT_NORMAL, GREEN);
 
-    // Updated to retrieve displayText from DroneSwarm
-    DrawText(TextFormat("Display : %s", swarm.GetDisplayText().c_str()),
-    (WINDOW_WIDTH - MeasureText("BOX SELECTED", FONT_NORMAL)) / 2,
-   (int)(WINDOW_HEIGHT * 0.5f), FONT_NORMAL, GREEN);
+    // Swarm Positional Data (Properly linked to Swarm, not Camera)
+    Vector3 groundPos = swarm.GetGroundOffset();
+    Vector3 dispPos = swarm.GetDisplayOffset();
+    Vector3 dispRot = swarm.GetDisplayRotation();
 
-    // Updated to use the local boolean instead of the old global struct
+    DrawText(TextFormat("Ground Drone Grid Position : X %.2f  Y %.2f  Z %.2f", groundPos.x, groundPos.y, groundPos.z),
+        x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Display Grid Position  : X %.2f  Y %.2f  Z %.2f", dispPos.x, dispPos.y, dispPos.z),
+        x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText(TextFormat("Display Grid Angle  : X %.2f  Y %.2f  Z %.2f", dispRot.x, dispRot.y, dispRot.z),
+        x, y, FONT_NORMAL, FONT_COLOR); y += line;
+
+    // Centered Screen UI
+    const char* modeText = TextFormat("Mode : %s", toggleWrite ? "Write" : "No Write");
+    DrawText(modeText, (WINDOW_WIDTH - MeasureText(modeText, FONT_NORMAL)) / 2,
+        (int)(WINDOW_HEIGHT * 0.5f + FONT_NORMAL), FONT_NORMAL, GREEN);
+
+    const char* displayTextStr = TextFormat("Display : %s", swarm.GetDisplayText().c_str());
+    DrawText(displayTextStr, (WINDOW_WIDTH - MeasureText(displayTextStr, FONT_NORMAL)) / 2,
+        (int)(WINDOW_HEIGHT * 0.5f), FONT_NORMAL, GREEN);
+
     if (boxSelected) {
         DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", FONT_NORMAL)) / 2,
             (int)(WINDOW_HEIGHT * 0.1f), FONT_NORMAL, GREEN);
     }
 }
+
 void Runner::Shutdown() {
     UnloadShader(shader);
     CloseWindow();
