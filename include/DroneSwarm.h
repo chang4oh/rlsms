@@ -23,9 +23,6 @@ private:
     int activeDroneCount;
 
     bool isSwarmActive;
-    float speedLiftoff;
-    float speedFlight;
-    float speedLanding;
     float lightSpread;
 
     Color currentLightColor;
@@ -54,6 +51,10 @@ private:
     Model sphereModel;
     Material matInstances;
 
+    int displayMaxLines = gridHeight;    // Replaces the hardcoded 5
+    int displayMaxWidth = gridWidth;   // Replaces the hardcoded 80
+    int scrollIndex = 0;
+
     std::vector<std::string> ParseCSVLine(const std::string& line);
     std::vector<std::string> GetWrappedDisplayLines();
 
@@ -72,7 +73,12 @@ public:
     bool HandlePicking(Ray ray); // Returns true if a drone was picked
 
     // Input Handling / Mutations
-    void ToggleSwarm();
+    void ScrollUp();
+    void ScrollDown();
+    void AdjustDisplayWidth(int amount);
+    void AdjustDisplayLines(int amount);
+
+    void ToggleSwarmActive();
     void ResetGround();
     void ResetDisplay();
     void RandomizeColor();

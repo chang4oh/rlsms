@@ -15,23 +15,23 @@ private:
     MyCamera camera;
     DroneSwarm swarm;
 
-    Shader shader;
-    Light light;
-    Vector3 lightPosition;
+    Shader shader;  // for drone
+    Light light;    // for sun
+    Vector3 lightPosition;  // for sun
 
-    int gridSize;
+    int gridSize;   // width and length of grid
     float spacing;
 
-    bool tabPressed;
-    bool toggleWrite;
+    bool tabPressed;  // tab to hide cursor
+    bool toggleWrite; // F1 key
     bool boxSelected; // Tracks UI selection state
 
-    void Initialize();
-    void Update();
-    void Draw();
-    void Shutdown();
-    void DrawGround();
-    void HUD();
+    void Initialize();  // initialize objects and variables
+    void Update();  // key press or any update
+    void Draw();    // draw shapes
+    void Shutdown();    // deinitialize
+    void DrawGround();  // ground grid
+    void HUD(); // displays data to screen
 
 public:
     Runner();

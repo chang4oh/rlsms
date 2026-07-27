@@ -2,6 +2,16 @@
 #include "raylib.h"
 #include "raymath.h"
 
+enum class SwarmState {
+    GROUNDED,
+    WAITING_TO_LIFT,
+    LIFTING,
+    FLYING,
+    RETURNING,       // New state: Fly horizontally to position above home pad
+    HOVERING_CANVAS,
+    LANDING
+};
+
 class Drone {
 private:
     Vector3 position;
@@ -9,11 +19,23 @@ private:
     Vector3 homePosition;
     bool selected;
 
-public:
-    Drone(Vector3 startPos);
+    SwarmState state;
+    float takeoffDelay; // Staggered timer
+    float initialDelay;      // Remember the stagger for future liftoffs
 
-    void Update(float speedFlight, float speedLanding, float speedLiftoff, bool isSwarmActive, Vector3 groundOffset, float radius, float frameTime);
-    
+    const float LIFT_SPEED = 5.0f;
+    const float FLIGHT_SPEED = 8.0f;
+    const float LAND_SPEED = 3.0f;
+    const float LIFT_HEIGHT = 5.0f;
+
+public:
+    Drone(Vector3 startPos, float delay = 0.0f);
+
+    void Update(bool isSwarmActive, Vector3 groundOffset, float frameTime);
+
+    void TriggerTakeoff();
+    void TriggerLanding();
+
     // Getters and Setters
     Vector3 GetPosition() const;
     Vector3 GetTargetPosition() const;

@@ -59,7 +59,10 @@ void Runner::Update() {
     if (IsKeyPressed(KEY_F2)) swarm.ResetGround();
     if (IsKeyPressed(KEY_F3)) swarm.ResetDisplay();
     if (IsKeyPressed(KEY_F4)) swarm.RandomizeColor();
-    if (IsKeyPressed(KEY_F5)) swarm.ToggleSwarm();
+    if (IsKeyPressed(KEY_F5)) {
+        swarm.ToggleSwarmActive(); // Or however you flip the boolean
+        swarm.AssignDroneTargets(); // CRITICAL: Force recalculation so targets switch from ground to sky
+    }
 
     if (toggleWrite) {
         int key = GetCharPressed();
@@ -97,12 +100,29 @@ void Runner::Update() {
         // Grid/Drone adjustments
         if (IsKeyDown(KEY_PERIOD)) swarm.AdjustLightSpread(rt);
         if (IsKeyDown(KEY_COMMA))  swarm.AdjustLightSpread(-rt);
-        if (IsKeyPressed(KEY_RIGHT_BRACKET)) swarm.AdjustGridWidth(5);
-        if (IsKeyPressed(KEY_LEFT_BRACKET))  swarm.AdjustGridWidth(-5);
-        if (IsKeyPressed(KEY_PAGE_UP))       swarm.AdjustGridLines(1);
-        if (IsKeyPressed(KEY_PAGE_DOWN))     swarm.AdjustGridLines(-1);
-        if (IsKeyPressed(KEY_EQUAL))         swarm.AdjustDroneCount(1);
-        if (IsKeyPressed(KEY_MINUS))         swarm.AdjustDroneCount(-1);
+        // Scrolling
+        if (IsKeyPressed(KEY_PAGE_UP)) {
+            swarm.ScrollUp();
+        }
+        if (IsKeyPressed(KEY_PAGE_DOWN)) {
+            swarm.ScrollDown();
+        }
+
+        // Adjusting Display Width
+        if (IsKeyPressed(KEY_RIGHT_BRACKET)) {
+            swarm.AdjustDisplayWidth(5); // Increase width by 5 "pixels"
+        }
+        if (IsKeyPressed(KEY_LEFT_BRACKET)) {
+            swarm.AdjustDisplayWidth(-5); // Decrease width by 5 "pixels"
+        }
+
+        // Adjusting Display Lines (Optional, map to whatever keys you prefer)
+        if (IsKeyPressed(KEY_EQUAL)) {
+            swarm.AdjustDisplayLines(1);
+        }
+        if (IsKeyPressed(KEY_MINUS)) {
+            swarm.AdjustDisplayLines(-1);
+        }
 
         // Ground offset
         if (IsKeyDown(KEY_Z)) swarm.AddGroundOffset({-dt, 0, 0});

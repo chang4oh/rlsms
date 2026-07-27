@@ -7,10 +7,11 @@
 DroneSwarm::DroneSwarm() :
     totalDrones(100), totalDroneRow(10), totalDroneColumn(10),
     activeDroneLimit(0), activeDroneCount(0), isSwarmActive(false),
-    speedLiftoff(1.0f), speedFlight(4.0f), speedLanding(1.5f), lightSpread(1.0f),
+    lightSpread(1.0f),
     currentLightColor(ORANGE), displayLightColor(MAGENTA),
     spacing(1.5f), radius(0.25f), gridLines(3), gridWidth(35.0f), gridHeight(21.0f),
-    groundOffset({0.0f, 0.0f, 0.0f}), displayOffset({0.0f, 10.0f, 0.0f}), displayRotation({0.0f, 0.0f, 0.0f})
+    groundOffset({0.0f, 0.0f, 0.0f}), displayOffset({0.0f, 10.0f, 0.0f}),
+    displayRotation({0.0f, 0.0f, 0.0f}), scrollIndex(0)
 {}
 
 DroneSwarm::~DroneSwarm() {
@@ -29,24 +30,25 @@ void DroneSwarm::InitializeGraphics(Shader shader, float droneSpacing, float dro
     matInstances.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
 }
 
-void DroneSwarm::CreateDrones(int totalCol, int totalRow) {
-    totalDroneColumn = totalCol;
-    totalDroneRow = totalRow;
-    totalDrones = totalCol * totalRow;
-
+void DroneSwarm::CreateDrones(int rows, int cols) {
     drones.clear();
-    drones.reserve(totalDrones);
+    totalDroneRow = rows;
+    totalDroneColumn = cols;
+    totalDrones = rows * cols;
 
-    for (int z = 0; z < totalDroneRow; z++) {
-        for (int x = 0; x < totalDroneColumn; x++) {
-            float homeX = (x * spacing) + (spacing / 2.0f);
-            float homeY = radius;
-            float homeZ = (z * spacing) + (spacing / 2.0f);
+    for (int r = 0; r < rows; r++) {
+        // Stagger takeoff delay by row (0.2s delay per row)
+        float rowDelay = r * 1;
 
-            drones.emplace_back(Vector3{homeX, homeY, homeZ});
+        for (int c = 0; c < cols; c++) {
+            float homeX = c * spacing;
+            float homeY = 0.0f;
+            float homeZ = r * spacing;
+
+            // Pass BOTH the position and the calculated delay
+            drones.emplace_back(Vector3{ homeX, homeY, homeZ }, rowDelay);
         }
     }
-    activeDroneLimit = totalDrones;
 }
 
 Matrix DroneSwarm::GetDisplayTransform() const {
@@ -56,50 +58,39 @@ Matrix DroneSwarm::GetDisplayTransform() const {
 }
 
 void DroneSwarm::AssignDroneTargets() {
-    // [ANNOTATION]
-    // Reset the counter every time we type or move the grid.
-    // This allows us to re-evaluate exactly how many drones are needed for the current text.
     activeDroneCount = 0;
     const int kDefaultCharWidth = 4;
 
-    // Grab the 3D position and rotation of the display grid
     Matrix transform = GetDisplayTransform();
-
-    // Process raw text into perfectly wrapped 2D strings
     std::vector<std::string> displayLines = GetWrappedDisplayLines();
 
-    // -------------------------------------------------------------
-    // 1. ASSIGN TARGETS FOR TEXT DRONES
-    // -------------------------------------------------------------
+    // 1. ASSIGN TEXT DRONES
     for (int i = 0; i < displayLines.size(); i++) {
         std::string textStr = displayLines[i];
         int currentColumnOffset = 0;
 
-        // Calculate Y position for this line (Highest index is bottom line)
-        float localY = ((gridLines - 1) - i) * (7 * spacing);
+        // FIX: Chat Anchor Math.
+        // This calculates the offset from the bottom rather than from the top.
+        // It ensures the newest message is always on the bottom line, pushing older lines UP.
+        int rowFromBottom = (displayLines.size() - 1) - i;
+        float localY = rowFromBottom * (7 * spacing);
 
         for (char c : textStr) {
             auto pixelsIt = charPixelMap.find(c);
             if (pixelsIt != charPixelMap.end()) {
                 for (const auto& pixel : pixelsIt->second) {
 
-                    // Limit constraint - ensure we don't exceed total drones
-                    if (pixel.droneOn && activeDroneCount < totalDrones && activeDroneCount < activeDroneLimit) {
+                    if (pixel.droneOn && activeDroneCount < totalDrones) {
 
-                        // Map 2D pixel to local 3D display grid space
                         float invertedRow = 7 - pixel.rowIndex;
                         float localX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
                         float finalLocalY = localY + ((spacing * invertedRow) - (spacing / 2.0f));
 
                         Vector3 localPos = { localX, finalLocalY, 0.0f };
 
-                        // [ANNOTATION] THE CONSTRAINT FIX
-                        // We must enforce the isSwarmActive constraint on text drones too!
                         if (isSwarmActive) {
-                            // Swarm is flying: Go to the display grid
                             drones[activeDroneCount].SetTargetPosition(Vector3Transform(localPos, transform));
                         } else {
-                            // Swarm is landed: Stay on the ground, even though you are an "active" text drone
                             Vector3 home = drones[activeDroneCount].GetHomePosition();
                             drones[activeDroneCount].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
                         }
@@ -108,18 +99,14 @@ void DroneSwarm::AssignDroneTargets() {
                     }
                 }
             }
-            // Move offset for the next character
             auto widthIt = charWidthMap.find(c);
             currentColumnOffset += (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
         }
     }
 
-    // -------------------------------------------------------------
-    // 2. ASSIGN TARGETS FOR UNUSED DRONES
-    // -------------------------------------------------------------
+    // 2. ASSIGN UNUSED DRONES
     for (int i = activeDroneCount; i < totalDrones; i++) {
         if (isSwarmActive) {
-            // [ANNOTATION] Swarm is flying, so unused drones go to the airborne holding pattern behind the text
             int holdingCols = 30;
             float localX = (i % holdingCols) * spacing;
             float localY = (i / holdingCols) * spacing;
@@ -127,7 +114,6 @@ void DroneSwarm::AssignDroneTargets() {
             Vector3 localPos = { localX, localY, localZ };
             drones[i].SetTargetPosition(Vector3Transform(localPos, transform));
         } else {
-            // [ANNOTATION] Swarm is landed, so unused drones stay on the ground
             Vector3 home = drones[i].GetHomePosition();
             drones[i].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
         }
@@ -137,7 +123,8 @@ void DroneSwarm::AssignDroneTargets() {
 void DroneSwarm::AnimateDrones() {
     float frameTime = GetFrameTime();
     for (auto& drone : drones) {
-        drone.Update(speedFlight, speedLanding, speedLiftoff, isSwarmActive, groundOffset, radius, frameTime);
+        drone.Update(isSwarmActive, groundOffset, frameTime);
+
     }
 }
 
@@ -210,7 +197,7 @@ bool DroneSwarm::HandlePicking(Ray ray) {
 
 // ================= Input Mutations =================
 
-void DroneSwarm::ToggleSwarm() { isSwarmActive = !isSwarmActive; AssignDroneTargets(); }
+void DroneSwarm::ToggleSwarmActive() { isSwarmActive = !isSwarmActive; AssignDroneTargets(); }
 void DroneSwarm::ResetGround() { groundOffset = {0,0,0}; AssignDroneTargets(); }
 void DroneSwarm::ResetDisplay() { displayOffset = {0,10,0}; displayRotation = {0,0,0}; AssignDroneTargets(); }
 void DroneSwarm::RandomizeColor() {
@@ -311,11 +298,16 @@ void DroneSwarm::LoadFontData(const std::string& filepath) {
 
 std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
     std::vector<std::string> wrappedLines;
-    const int kDefaultCharWidth = 4;
     const int kSpaceWidth = 4;
-    int pixelMaxWidth = gridWidth * spacing;
 
     auto wrapString = [&](const std::string& str) {
+        // FIX: If the string is completely empty, force a blank line.
+        // This ensures pressing 'Enter' visually creates a new line.
+        if (str.empty()) {
+            wrappedLines.push_back("");
+            return;
+        }
+
         std::stringstream ss(str);
         std::string word;
         std::string currentLine = "";
@@ -323,16 +315,33 @@ std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
 
         while (ss >> word) {
             int wordWidth = 0;
-            for (char c : word) {
-                auto widthIt = charWidthMap.find(c);
-                wordWidth += (widthIt != charWidthMap.end()) ? widthIt->second : kDefaultCharWidth;
+            for (char c : word) wordWidth += charWidthMap.count(c) ? charWidthMap[c] : kSpaceWidth;
+
+            // Rule 3: Word is longer than the entire grid. Force split.
+            if (wordWidth > displayMaxWidth) {
+                for (char c : word) {
+                    int charW = charWidthMap.count(c) ? charWidthMap[c] : kSpaceWidth;
+                    if (currentLineWidth + charW > displayMaxWidth) {
+                        wrappedLines.push_back(currentLine);
+                        currentLine = std::string(1, c);
+                        currentLineWidth = charW;
+                    } else {
+                        currentLine += c;
+                        currentLineWidth += charW;
+                    }
+                }
+                currentLine += " ";
+                currentLineWidth += kSpaceWidth;
+                continue;
             }
 
-            if (currentLineWidth + wordWidth > pixelMaxWidth && !currentLine.empty()) {
+            // Rule 2: Word fits on a blank line, but not the current line. Next line.
+            if (currentLineWidth + wordWidth > displayMaxWidth && !currentLine.empty()) {
                 wrappedLines.push_back(currentLine);
                 currentLine = word + " ";
                 currentLineWidth = wordWidth + kSpaceWidth;
             } else {
+                // Rule 1: Word fits on current line.
                 currentLine += word + " ";
                 currentLineWidth += wordWidth + kSpaceWidth;
             }
@@ -340,9 +349,51 @@ std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
         if (!currentLine.empty()) wrappedLines.push_back(currentLine);
     };
 
-    for (const auto& historyStr : rawTextHistory) wrapString(historyStr);
+    // Safely apply scroll offset to history
+    int startIdx = std::max(0, (int)rawTextHistory.size() - displayMaxLines - scrollIndex);
+    int endIdx = std::max(0, (int)rawTextHistory.size() - scrollIndex);
+
+    for (int i = startIdx; i < endIdx; i++) {
+        wrapString(rawTextHistory[i]);
+    }
+
+    // FIX: Always reserve a dedicated line for the live typing buffer, even if empty
     wrapString(displayText);
 
-    while (wrappedLines.size() > gridLines) wrappedLines.erase(wrappedLines.begin());
+    // Trim excess lines from the top to ensure it fits the strict canvas
+    while (wrappedLines.size() > displayMaxLines) {
+        wrappedLines.erase(wrappedLines.begin());
+    }
+
     return wrappedLines;
+}
+
+void DroneSwarm::ScrollUp() {
+    if (rawTextHistory.empty()) return;
+    scrollIndex++;
+    // Optional: clamp scroll index so you can't scroll past your history
+    if (scrollIndex > rawTextHistory.size()) scrollIndex = rawTextHistory.size();
+
+    AssignDroneTargets(); // Force drones to physically move
+}
+
+void DroneSwarm::ScrollDown() {
+    scrollIndex--;
+    if (scrollIndex < 0) scrollIndex = 0;
+
+    AssignDroneTargets(); // Force drones to physically move
+}
+
+void DroneSwarm::AdjustDisplayWidth(int amount) {
+    displayMaxWidth += amount;
+    if (displayMaxWidth < 10) displayMaxWidth = 10; // Prevent dividing by zero crash
+
+    AssignDroneTargets();
+}
+
+void DroneSwarm::AdjustDisplayLines(int amount) {
+    displayMaxLines += amount;
+    if (displayMaxLines < 1) displayMaxLines = 1; // Prevent zero crash
+
+    AssignDroneTargets();
 }
