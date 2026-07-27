@@ -64,38 +64,55 @@ void DroneSwarm::AssignDroneTargets() {
     Matrix transform = GetDisplayTransform();
     std::vector<std::string> displayLines = GetWrappedDisplayLines();
 
-    // 1. ASSIGN TEXT DRONES
-    for (int i = 0; i < displayLines.size(); i++) {
-        std::string textStr = displayLines[i];
-        int currentColumnOffset = 0;
+    // Track which lines actually got fully or partially rendered
+    std::vector<std::string> renderedLines;
 
-        // FIX: Chat Anchor Math.
-        // This calculates the offset from the bottom rather than from the top.
-        // It ensures the newest message is always on the bottom line, pushing older lines UP.
-        int rowFromBottom = (displayLines.size() - 1) - i;
+    // 1. ASSIGN TEXT DRONES (LOOPING FROM BOTTOM TO TOP)
+    // We start at the last index (newest text/bottom row) and work our way up to index 0.
+    for (int i = (int)displayLines.size() - 1; i >= 0; i--) {
+        std::string textStr = displayLines[i];
+
+        // Check if we have enough drones left to render at least a reasonable amount,
+        // or check drone availability per pixel below.
+        if (activeDroneCount >= totalDrones) {
+            // Out of drones! Stop adding older lines entirely.
+            break;
+        }
+
+        int currentColumnOffset = 0;
+        int rowFromBottom = (int)displayLines.size() - 1 - i;
         float localY = rowFromBottom * (7 * spacing);
+
+        // Optional safety: if a single line requires more drones than we have left in total,
+        // you can choose whether to break or let it partial-render.
+        // Breaking ensures no lines are half-cut.
 
         for (char c : textStr) {
             auto pixelsIt = charPixelMap.find(c);
             if (pixelsIt != charPixelMap.end()) {
                 for (const auto& pixel : pixelsIt->second) {
 
-                    if (pixel.droneOn && activeDroneCount < totalDrones) {
+                    if (pixel.droneOn) {
+                        if (activeDroneCount < totalDrones) {
+                            float invertedRow = 7 - pixel.rowIndex;
+                            float localX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
+                            float finalLocalY = localY + ((spacing * invertedRow) - (spacing / 2.0f));
 
-                        float invertedRow = 7 - pixel.rowIndex;
-                        float localX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
-                        float finalLocalY = localY + ((spacing * invertedRow) - (spacing / 2.0f));
+                            Vector3 localPos = { localX, finalLocalY, 0.0f };
 
-                        Vector3 localPos = { localX, finalLocalY, 0.0f };
+                            if (isSwarmActive) {
+                                drones[activeDroneCount].SetTargetPosition(Vector3Transform(localPos, transform));
+                            } else {
+                                Vector3 home = drones[activeDroneCount].GetHomePosition();
+                                drones[activeDroneCount].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
+                            }
 
-                        if (isSwarmActive) {
-                            drones[activeDroneCount].SetTargetPosition(Vector3Transform(localPos, transform));
+                            activeDroneCount++;
                         } else {
-                            Vector3 home = drones[activeDroneCount].GetHomePosition();
-                            drones[activeDroneCount].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
+                            // We ran out of drones mid-character.
+                            // Breaking inner loops prevents partial ghost pixels.
+                            break;
                         }
-
-                        activeDroneCount++;
                     }
                 }
             }
@@ -104,7 +121,7 @@ void DroneSwarm::AssignDroneTargets() {
         }
     }
 
-    // 2. ASSIGN UNUSED DRONES
+    // 2. ASSIGN UNUSED DRONES (The remaining fleet goes to the holding block)
     for (int i = activeDroneCount; i < totalDrones; i++) {
         if (isSwarmActive) {
             int holdingCols = 30;
