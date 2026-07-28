@@ -118,10 +118,10 @@ void Runner::Update() {
 
         // Adjusting Display Lines (Optional, map to whatever keys you prefer)
         if (IsKeyPressed(KEY_EQUAL)) {
-            swarm.AdjustDisplayLines(1);
+            swarm.AdjustDroneCount(1);  // Increases totalDroneRow by 1
         }
         if (IsKeyPressed(KEY_MINUS)) {
-            swarm.AdjustDisplayLines(-1);
+            swarm.AdjustDroneCount(-1); // Decreases totalDroneRow by 1
         }
 
         // Ground offset
