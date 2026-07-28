@@ -15,6 +15,7 @@ private:
     MyCamera camera;
     DroneSwarm swarm;
 
+    bool showInstructions = true; // Set to true if you want them visible on startup
     Shader shader;  // for drone
     Light light;    // for sun
     Vector3 lightPosition;  // for sun

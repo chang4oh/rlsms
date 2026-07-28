@@ -9,7 +9,7 @@ DroneSwarm::DroneSwarm() :
     activeDroneLimit(0), activeDroneCount(0), isSwarmActive(false),
     lightSpread(1.0f),
     currentLightColor(ORANGE), displayLightColor(MAGENTA),
-    spacing(1.5f), radius(0.25f), gridLines(3), gridWidth(0), gridHeight(0),
+    spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(4),
     groundOffset({0.0f, 0.0f, 0.0f}), displayOffset({0.0f, 10.0f, 0.0f}),
     displayRotation({0.0f, 0.0f, 0.0f}), scrollIndex(0)
 {}
@@ -247,18 +247,23 @@ void DroneSwarm::AdjustLightSpread(float delta) {
 
 void DroneSwarm::ProcessTyping(int key) {
     displayText += (char)toupper(key);
+    scrollIndex = 0; // Instantly scroll down to live view
     AssignDroneTargets();
 }
+
 void DroneSwarm::ProcessBackspace() {
     if (!displayText.empty()) {
         displayText.pop_back();
+        scrollIndex = 0; // Instantly scroll down to live view
         AssignDroneTargets();
     }
 }
+
 void DroneSwarm::ProcessEnter() {
     if (!displayText.empty() && displayText.find_first_not_of(' ') != std::string::npos) {
         rawTextHistory.push_back(displayText);
         displayText = "";
+        scrollIndex = 0; // Ensure sending a message also snaps to the bottom
         AssignDroneTargets();
     }
 }
@@ -387,11 +392,16 @@ std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
 
 void DroneSwarm::ScrollUp() {
     if (rawTextHistory.empty()) return;
-    scrollIndex++;
-    // Optional: clamp scroll index so you can't scroll past your history
-    if (scrollIndex > rawTextHistory.size()) scrollIndex = rawTextHistory.size();
 
-    AssignDroneTargets(); // Force drones to physically move
+    scrollIndex++;
+
+    // Cap the scroll index so the oldest message never leaves the screen
+    int maxScroll = (int)rawTextHistory.size() - 1;
+    if (scrollIndex > maxScroll) {
+        scrollIndex = maxScroll;
+    }
+
+    AssignDroneTargets();
 }
 
 void DroneSwarm::ScrollDown() {

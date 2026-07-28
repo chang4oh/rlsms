@@ -55,7 +55,10 @@ void Runner::Update() {
         if (tabPressed) EnableCursor();
         else DisableCursor();
     }
-    if (IsKeyPressed(KEY_F1)) toggleWrite = !toggleWrite;
+    if (IsKeyPressed(KEY_F1)) {
+        toggleWrite = !toggleWrite;
+        showInstructions = !showInstructions;
+    }
     if (IsKeyPressed(KEY_F2)) swarm.ResetGround();
     if (IsKeyPressed(KEY_F3)) swarm.ResetDisplay();
     if (IsKeyPressed(KEY_F4)) swarm.RandomizeColor();
@@ -171,24 +174,26 @@ void Runner::HUD()
 
     DrawText(TextFormat("FPS: %i", GetFPS()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("SMS Builder", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("TAB - Hide Cursor", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    // Only draw the long list if the toggle is true
     DrawText("F1 - Toggle Write Mode", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("F2 - Reset Ground ", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("F3 - Reset Display Grid", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("F4 - Change Drone Color", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("F5 - Toggle Lift/Land Drones", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("F11 - Toggle Fullscreen", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("R / F - Rotate Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("U / J - Rotate Display (Y Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("I / K - Move Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("Z X C V - Move Drone", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("Y / H - Move Sun", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText(". / , - Increase / Decrease Light Spread", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("[ / ] - Decrease / Increase Display Width", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("O / P - Decrease / Increase Display Lines", x, y, FONT_NORMAL, GREEN); y += line; // Added new bind
-    DrawText("Page Up / Down - Scroll Chat History", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText("- / = - Decrease / Increase Drone Count", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-
+    if (showInstructions) {
+        DrawText("TAB - Hide Cursor", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("F2 - Reset Ground ", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("F3 - Reset Display Grid", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("F4 - Change Drone Color", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("F5 - Toggle Lift/Land Drones", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("F11 - Toggle Fullscreen", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("R / F - Rotate Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("U / J - Rotate Display (Y Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("I / K - Move Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("Z X C V - Move Drone", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("Y / H - Move Sun", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText(". / , - Increase / Decrease Light Spread", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("[ / ] - Decrease / Increase Display Width", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("O / P - Decrease / Increase Display Lines", x, y, FONT_NORMAL, GREEN); y += line; // Added new bind
+        DrawText("Page Up / Down - Scroll Chat History", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("- / = - Decrease / Increase Drone Count", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    }
     // Swarm Data
     DrawText(TextFormat("Drone Count : %d", swarm.GetTotalDrones()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Grid        : %d Rows x %d Columns", swarm.GetGridRows(), swarm.GetGridCols()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
