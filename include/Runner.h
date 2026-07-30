@@ -17,15 +17,18 @@ private:
 
     bool showInstructions = false; // Set to true if you want them visible on startup
     Shader shader;  // for drone
-    Light light;    // for sun
-    Vector3 lightPosition;  // for sun
+    Light light;    // for moon
+    Vector3 lightPosition;  // for moon
 
     // load image
     Texture2D grassTexture;
+    Texture2D moonTexture;
     // create geometry
     Mesh groundMesh;
+    Mesh moonMesh;
     // load geometry
     Model groundModel;
+    Model moonModel;
 
 
     int gridSize;   // width and length of grid
@@ -39,7 +42,6 @@ private:
     void Update();  // key press or any update
     void Draw();    // draw shapes
     void Shutdown();    // deinitialize
-    void DrawGround();  // ground grid
     void HUD(); // displays data to screen
 
 public:

@@ -24,14 +24,23 @@ void Runner::Initialize() {
     SetTargetFPS(60);
 
     // load image
+    int planeMultiplier = 5;
     grassTexture = LoadTexture("resources/concrete.png");
-    // create geometry
-    groundMesh = GenMeshPlane(gridSize * spacing * 5, gridSize * spacing * 5,60, 60);
+    // create geometry; res x and res y is subdivision
+    groundMesh = GenMeshPlane(gridSize * spacing * planeMultiplier, gridSize * spacing * planeMultiplier,planeMultiplier, planeMultiplier);
     // load geometry
     groundModel = LoadModelFromMesh(groundMesh);
     // add base color
     groundModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = grassTexture;
 
+    // load image
+    moonTexture = LoadTexture("resources/moon.png");
+    // create geometry; res x and res y is subdivision
+    moonMesh = GenMeshSphere(3, 32, 32);
+    // load geometry
+    moonModel = LoadModelFromMesh(moonMesh);
+    // add base color
+    moonModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = moonTexture;
 
     shader = LoadShader("resources/shaders/glsl330/lighting_instancing.vs", "resources/shaders/glsl330/lighting.fs");
     shader.locs[SHADER_LOC_VECTOR_VIEW] = GetShaderLocation(shader, "viewPos");
@@ -160,25 +169,14 @@ void Runner::Draw() {
     ClearBackground(DARKGRAY);
     BeginMode3D(camera.GetCamera());
 
-    DrawGround();
-    DrawSphere(lightPosition, 2, YELLOW);
+    DrawModel(groundModel, {gridSize * spacing/2 ,-0.01f, gridSize * spacing/2}, 1, WHITE);
+    DrawModel(moonModel, lightPosition, 1, WHITE);
+
     swarm.DrawDisplayGrid();
     swarm.DrawDrones();
 
     EndMode3D();
     HUD();
-}
-
-void Runner::DrawGround() {
-
-    // draw model
-    DrawModel(groundModel, {gridSize * spacing/2 ,-0.01f, gridSize * spacing/2}, 1, WHITE);
-
-    // DrawPlane({gridSize * spacing/2 ,-0.01f, gridSize * spacing/2}, {gridSize * spacing, gridSize * spacing}, DARKGREEN);
-    // for (int j = 0; j < gridSize + 1; j++) {
-    //     DrawLine3D({j*spacing, 0, 0}, {j*spacing, 0, gridSize*spacing}, WHITE);
-    //     DrawLine3D({0, 0, j*spacing}, {gridSize*spacing, 0, j*spacing}, WHITE);
-    // }
 }
 
 void Runner::HUD()
@@ -205,7 +203,7 @@ void Runner::HUD()
         DrawText("U / J - Rotate Display (Y Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("I / K - Move Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("Z X C V - Move Drone", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText("Y / H - Move Sun", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("Y / H - Move Moon", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText(". / , - Increase / Decrease Light Spread", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("[ / ] - Decrease / Increase Display Width", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("O / P - Decrease / Increase Display Lines", x, y, FONT_NORMAL, GREEN); y += line; // Added new bind
