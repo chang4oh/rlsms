@@ -66,13 +66,13 @@ void Runner::Update() {
     }
     if (IsKeyPressed(KEY_F6)) swarm.displayToggle = !swarm.displayToggle;
     if (IsKeyPressed(KEY_F7)) showInstructions = !showInstructions;
+    if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
 
     // picker, select drone optional
     // if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
     //     Ray ray = GetMouseRay(GetMousePosition(), camera.GetCamera());
     //     boxSelected = swarm.HandlePicking(ray);
     // }
-    UpdateCamera(&camera.GetCamera(), CAMERA_FREE); // let camera be free anytime
 
     if (toggleWrite) {
         int key = GetCharPressed();
@@ -83,6 +83,7 @@ void Runner::Update() {
         if (IsKeyPressed(KEY_BACKSPACE)) swarm.ProcessBackspace();
         if (IsKeyPressed(KEY_ENTER)) swarm.ProcessEnter();
     } else {
+        UpdateCamera(&camera.GetCamera(), CAMERA_FREE); // let camera be free anytime; actually don't do that, interferes with keyboard keys
 
         if (IsKeyDown(KEY_Y)) lightPosition.y += dt;
         if (IsKeyDown(KEY_H)) lightPosition.y -= dt;
@@ -222,12 +223,12 @@ void Runner::HUD()
 
     // Centered Screen UI
     const char* modeText = TextFormat("Mode : %s", toggleWrite ? "Write" : "No Write");
-    DrawText(modeText, (WINDOW_WIDTH - MeasureText(modeText, FONT_NORMAL)) / 2,
-        (int)(WINDOW_HEIGHT * 0.5f + FONT_NORMAL), FONT_NORMAL, GREEN);
+    DrawText(modeText, (GetScreenWidth() - MeasureText(modeText, FONT_NORMAL)) / 2,
+        (int)(GetScreenHeight() * 0.5f + FONT_NORMAL), FONT_NORMAL, GREEN);
 
     const char* displayTextStr = TextFormat("Display : %s", swarm.GetDisplayText().c_str());
-    DrawText(displayTextStr, (WINDOW_WIDTH - MeasureText(displayTextStr, FONT_NORMAL)) / 2,
-        (int)(WINDOW_HEIGHT * 0.5f), FONT_NORMAL, GREEN);
+    DrawText(displayTextStr, (GetScreenWidth() - MeasureText(displayTextStr, FONT_NORMAL)) / 2,
+        (int)(GetScreenHeight() * 0.5f), FONT_NORMAL, GREEN);
 
     // if (boxSelected) {
     //     DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", FONT_NORMAL)) / 2,
