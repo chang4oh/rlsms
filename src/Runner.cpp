@@ -72,6 +72,7 @@ void Runner::Update() {
     //     Ray ray = GetMouseRay(GetMousePosition(), camera.GetCamera());
     //     boxSelected = swarm.HandlePicking(ray);
     // }
+    UpdateCamera(&camera.GetCamera(), CAMERA_FREE); // let camera be free anytime
 
     if (toggleWrite) {
         int key = GetCharPressed();
@@ -82,7 +83,6 @@ void Runner::Update() {
         if (IsKeyPressed(KEY_BACKSPACE)) swarm.ProcessBackspace();
         if (IsKeyPressed(KEY_ENTER)) swarm.ProcessEnter();
     } else {
-        UpdateCamera(&camera.GetCamera(), CAMERA_FREE);
 
         if (IsKeyDown(KEY_Y)) lightPosition.y += dt;
         if (IsKeyDown(KEY_H)) lightPosition.y -= dt;

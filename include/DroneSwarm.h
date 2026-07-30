@@ -24,7 +24,7 @@ private:
 
     float lightSpread;
 
-    Color currentLightColor;
+    Color droneLightColor;
     Color displayLightColor;
 
     // Display & Grid Config

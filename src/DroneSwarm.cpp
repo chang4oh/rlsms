@@ -8,7 +8,7 @@ DroneSwarm::DroneSwarm() :
     totalDrones(100), totalDroneRow(10), totalDroneColumn(10),
     activeDroneLimit(0), activeDroneCount(0), isSwarmActive(false),
     lightSpread(1.0f),
-    currentLightColor(ORANGE), displayLightColor(MAGENTA),
+    droneLightColor(BLACK), displayLightColor(MAGENTA),
     spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(4),
     groundOffset({0.0f, 0.0f, 0.0f}), displayOffset({0.0f, 10.0f, 0.0f}),
     displayRotation({0.0f, 0.0f, 0.0f}), scrollIndex(0)
@@ -175,7 +175,7 @@ void DroneSwarm::DrawDrones() {
     }
 
     if (!groundTransforms.empty()) {
-        matInstances.maps[MATERIAL_MAP_DIFFUSE].color = currentLightColor;
+        matInstances.maps[MATERIAL_MAP_DIFFUSE].color = droneLightColor;
         DrawMeshInstanced(sphereMesh, matInstances, groundTransforms.data(), (int)groundTransforms.size());
     }
 }
