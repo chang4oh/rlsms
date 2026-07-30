@@ -57,15 +57,21 @@ void Runner::Update() {
     }
     if (IsKeyPressed(KEY_F1)) {
         toggleWrite = !toggleWrite;
-        showInstructions = !showInstructions;
     }
     if (IsKeyPressed(KEY_F2)) swarm.ResetGround();
     if (IsKeyPressed(KEY_F3)) swarm.ResetDisplay();
     if (IsKeyPressed(KEY_F4)) swarm.RandomizeColor();
     if (IsKeyPressed(KEY_F5)) {
         swarm.ToggleSwarmActive(); // Or however you flip the boolean
-        swarm.AssignDroneTargets(); // CRITICAL: Force recalculation so targets switch from ground to sky
     }
+    if (IsKeyPressed(KEY_F6)) swarm.displayToggle = !swarm.displayToggle;
+    if (IsKeyPressed(KEY_F7)) showInstructions = !showInstructions;
+
+    // picker, select drone optional
+    // if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+    //     Ray ray = GetMouseRay(GetMousePosition(), camera.GetCamera());
+    //     boxSelected = swarm.HandlePicking(ray);
+    // }
 
     if (toggleWrite) {
         int key = GetCharPressed();
@@ -80,11 +86,6 @@ void Runner::Update() {
 
         if (IsKeyDown(KEY_Y)) lightPosition.y += dt;
         if (IsKeyDown(KEY_H)) lightPosition.y -= dt;
-
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            Ray ray = GetMouseRay(GetMousePosition(), camera.GetCamera());
-            boxSelected = swarm.HandlePicking(ray);
-        }
 
         // Display Translations & Rotations passed down
         if (IsKeyDown(KEY_UP))    swarm.AddDisplayOffset({0, dt, 0});
@@ -175,13 +176,15 @@ void Runner::HUD()
     DrawText(TextFormat("FPS: %i", GetFPS()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("SMS Builder", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     // Only draw the long list if the toggle is true
-    DrawText("F1 - Toggle Write Mode", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("F7 - Toggle Instructions", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     if (showInstructions) {
         DrawText("TAB - Hide Cursor", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F2 - Reset Ground ", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F3 - Reset Display Grid", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F4 - Change Drone Color", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F5 - Toggle Lift/Land Drones", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("F6 - Toggle Display Grid", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("F7 - Toggle Instructions", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F11 - Toggle Fullscreen", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("R / F - Rotate Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("U / J - Rotate Display (Y Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
@@ -226,10 +229,10 @@ void Runner::HUD()
     DrawText(displayTextStr, (WINDOW_WIDTH - MeasureText(displayTextStr, FONT_NORMAL)) / 2,
         (int)(WINDOW_HEIGHT * 0.5f), FONT_NORMAL, GREEN);
 
-    if (boxSelected) {
-        DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", FONT_NORMAL)) / 2,
-            (int)(WINDOW_HEIGHT * 0.1f), FONT_NORMAL, GREEN);
-    }
+    // if (boxSelected) {
+    //     DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", FONT_NORMAL)) / 2,
+    //         (int)(WINDOW_HEIGHT * 0.1f), FONT_NORMAL, GREEN);
+    // }
 }
 
 void Runner::Shutdown() {

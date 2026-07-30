@@ -22,7 +22,6 @@ private:
     int activeDroneLimit;
     int activeDroneCount;
 
-    bool isSwarmActive;
     float lightSpread;
 
     Color currentLightColor;
@@ -94,6 +93,9 @@ public:
     void ProcessTyping(int key);
     void ProcessBackspace();
     void ProcessEnter();
+
+    bool displayToggle = false;
+    bool isSwarmActive;
 
     // Getters for HUD
     int GetTotalDrones() const { return totalDrones; }

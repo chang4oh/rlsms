@@ -181,19 +181,21 @@ void DroneSwarm::DrawDrones() {
 }
 
 void DroneSwarm::DrawDisplayGrid() {
-    Matrix transform = GetDisplayTransform();
-    gridHeight = 7 * displayMaxLines;    // displayMaxLines adjusts height aka no. of lines to display
-    gridWidth = displayMaxWidth;
-    for (int i = 0; i < gridWidth + 1; i++) {
-        Vector3 startLocal = { spacing * i, 0.0f, 0.0f };
-        Vector3 endLocal = { spacing * i, spacing * gridHeight, 0.0f };
-        DrawLine3D(Vector3Transform(startLocal, transform), Vector3Transform(endLocal, transform), BLACK);
-    }
+    if (!displayToggle) {
+        Matrix transform = GetDisplayTransform();
+        gridHeight = 7 * displayMaxLines;    // displayMaxLines adjusts height aka no. of lines to display
+        gridWidth = displayMaxWidth;
+        for (int i = 0; i < gridWidth + 1; i++) {
+            Vector3 startLocal = { spacing * i, 0.0f, 0.0f };
+            Vector3 endLocal = { spacing * i, spacing * gridHeight, 0.0f };
+            DrawLine3D(Vector3Transform(startLocal, transform), Vector3Transform(endLocal, transform), BLACK);
+        }
 
-    for (int j = 0; j < gridHeight + 1; j++) {
-        Vector3 startLocal = { 0.0f, spacing * j, 0.0f };
-        Vector3 endLocal = { gridWidth * spacing, spacing * j, 0.0f };
-        DrawLine3D(Vector3Transform(startLocal, transform), Vector3Transform(endLocal, transform), BLACK);
+        for (int j = 0; j < gridHeight + 1; j++) {
+            Vector3 startLocal = { 0.0f, spacing * j, 0.0f };
+            Vector3 endLocal = { gridWidth * spacing, spacing * j, 0.0f };
+            DrawLine3D(Vector3Transform(startLocal, transform), Vector3Transform(endLocal, transform), BLACK);
+        }
     }
 }
 
