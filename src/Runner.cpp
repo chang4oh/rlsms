@@ -3,7 +3,7 @@
 #include "rlights.h"
 
 Runner::Runner() :
-    lightPosition({35 * 1.5f / 2.0f, 60.0f, 35 * 1.5f / 2.0f}), // gridSize * spacing / 2
+    lightPosition({35 * 1.5f / 2.0f, 100.0f, 35 * 1.5f / 2.0f}), // gridSize * spacing / 2
     gridSize(35), spacing(1.5f), tabPressed(false), toggleWrite(true), boxSelected(false)
 {};
 
@@ -24,7 +24,7 @@ void Runner::Initialize() {
     SetTargetFPS(60);
 
     // load image
-    int planeMultiplier = 5;
+    int planeMultiplier = 3;
     grassTexture = LoadTexture("resources/concrete.png");
     // create geometry; res x and res y is subdivision
     groundMesh = GenMeshPlane(gridSize * spacing * planeMultiplier, gridSize * spacing * planeMultiplier,planeMultiplier, planeMultiplier);
