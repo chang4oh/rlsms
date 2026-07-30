@@ -5,7 +5,7 @@
 Runner::Runner() :
     lightPosition({35 * 1.5f / 2.0f, 60.0f, 35 * 1.5f / 2.0f}), // gridSize * spacing / 2
     gridSize(35), spacing(1.5f), tabPressed(false), toggleWrite(true), boxSelected(false)
-{}
+{};
 
 void Runner::Run() {
     Initialize();
@@ -22,6 +22,16 @@ void Runner::Initialize() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "SMS");
     SetTargetFPS(60);
+
+    // load image
+    grassTexture = LoadTexture("resources/concrete.png");
+    // create geometry
+    groundMesh = GenMeshPlane(gridSize * spacing * 5, gridSize * spacing * 5,60, 60);
+    // load geometry
+    groundModel = LoadModelFromMesh(groundMesh);
+    // add base color
+    groundModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = grassTexture;
+
 
     shader = LoadShader("resources/shaders/glsl330/lighting_instancing.vs", "resources/shaders/glsl330/lighting.fs");
     shader.locs[SHADER_LOC_VECTOR_VIEW] = GetShaderLocation(shader, "viewPos");
@@ -150,8 +160,8 @@ void Runner::Draw() {
     ClearBackground(DARKGRAY);
     BeginMode3D(camera.GetCamera());
 
-    DrawSphere(lightPosition, 2, YELLOW);
     DrawGround();
+    DrawSphere(lightPosition, 2, YELLOW);
     swarm.DrawDisplayGrid();
     swarm.DrawDrones();
 
@@ -160,11 +170,15 @@ void Runner::Draw() {
 }
 
 void Runner::DrawGround() {
-    DrawPlane({gridSize * spacing/2 ,-0.01f, gridSize * spacing/2}, {gridSize * spacing, gridSize * spacing}, DARKGREEN);
-    for (int j = 0; j < gridSize + 1; j++) {
-        DrawLine3D({j*spacing, 0, 0}, {j*spacing, 0, gridSize*spacing}, WHITE);
-        DrawLine3D({0, 0, j*spacing}, {gridSize*spacing, 0, j*spacing}, WHITE);
-    }
+
+    // draw model
+    DrawModel(groundModel, {gridSize * spacing/2 ,-0.01f, gridSize * spacing/2}, 1, WHITE);
+
+    // DrawPlane({gridSize * spacing/2 ,-0.01f, gridSize * spacing/2}, {gridSize * spacing, gridSize * spacing}, DARKGREEN);
+    // for (int j = 0; j < gridSize + 1; j++) {
+    //     DrawLine3D({j*spacing, 0, 0}, {j*spacing, 0, gridSize*spacing}, WHITE);
+    //     DrawLine3D({0, 0, j*spacing}, {gridSize*spacing, 0, j*spacing}, WHITE);
+    // }
 }
 
 void Runner::HUD()

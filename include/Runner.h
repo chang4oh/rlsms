@@ -20,6 +20,14 @@ private:
     Light light;    // for sun
     Vector3 lightPosition;  // for sun
 
+    // load image
+    Texture2D grassTexture;
+    // create geometry
+    Mesh groundMesh;
+    // load geometry
+    Model groundModel;
+
+
     int gridSize;   // width and length of grid
     float spacing;
 
