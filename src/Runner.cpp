@@ -4,7 +4,7 @@
 
 Runner::Runner() :
     lightPosition({35 * 1.5f / 2.0f, 100.0f, 35 * 1.5f / 2.0f}), // gridSize * spacing / 2
-    gridSize(35), spacing(1.5f), tabPressed(false), toggleWrite(true), boxSelected(false)
+    gridSize(35), spacing(1.5f), toggleCursor(true), toggleWrite(true), boxSelected(false)
 {};
 
 void Runner::Run() {
@@ -69,13 +69,12 @@ void Runner::Update() {
 
     float dt = 10.0f * GetFrameTime();
 
-    if (IsKeyPressed(KEY_TAB)) {
-        tabPressed = !tabPressed;
-        if (tabPressed) EnableCursor();
-        else DisableCursor();
-    }
     if (IsKeyPressed(KEY_F1)) {
-        toggleWrite = !toggleWrite;
+        toggleWrite = !toggleWrite; // toggle write
+
+        toggleCursor = !toggleCursor;   // cursor flag
+        if (toggleCursor) EnableCursor();
+        else DisableCursor();
     }
     if (IsKeyPressed(KEY_F2)) swarm.ResetGround();
     if (IsKeyPressed(KEY_F3)) swarm.ResetDisplay();
@@ -191,7 +190,7 @@ void Runner::HUD()
     // Only draw the long list if the toggle is true
     DrawText("F7 - Toggle Instructions", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     if (showInstructions) {
-        DrawText("TAB - Hide Cursor", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("F1 - Toggle Write", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F2 - Reset Ground ", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F3 - Reset Display Grid", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F4 - Change Drone Color", x, y, FONT_NORMAL, FONT_COLOR); y += line;
