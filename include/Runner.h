@@ -11,8 +11,8 @@ private:
     int WINDOW_WIDTH = 1920;
     int WINDOW_HEIGHT = 1080;
 
-
-    int gridGroundSize = 35;   // width and length of grid
+    int planeMultiplier = 3;
+    int gridGroundSize = 35 * planeMultiplier;   // width and length of grid
     float gridSpacing = 1.5f;   // important! have it above swarm, so it actually initializes for object
 
     MyCamera camera;

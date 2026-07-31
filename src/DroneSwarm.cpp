@@ -10,7 +10,7 @@ DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
     lightSpread(1.0f),
     droneColor(BLACK), droneDisplayColor(WHITE),
     spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(4),
-    groundOffset({0, 0.0f, 0}), displayOffset({0.0f, 10.0f, 0.0f}),
+    groundOffset({0,0,0}), displayOffset({-26,10,10}),
     displayRotation({0.0f, 0.0f, 0.0f}), scrollIndex(0)
 {}
 
@@ -47,16 +47,18 @@ void DroneSwarm::CreateDrones(int rows, int cols) {
     totalDroneColumn = cols;
     totalDrones = rows * cols;
 
+    // Center the grid on the origin: shift by half the total extent
+    float halfWidth  = (cols - 1) * spacing * 0.5f;
+    float halfDepth  = (rows - 1) * spacing * 0.5f;
+
     for (int r = 0; r < rows; r++) {
-        // Stagger takeoff delay by row (0.2s delay per row)
         float rowDelay = r * 1;
 
         for (int c = 0; c < cols; c++) {
-            float homeX = c * spacing;
-            float homeY = 0.0f + radius;    // radius to offset drone from ground
-            float homeZ = r * spacing;
+            float homeX = c * spacing - halfWidth;
+            float homeY = 0.0f + radius;
+            float homeZ = r * spacing - halfDepth;
 
-            // Pass BOTH the position and the calculated delay
             drones.emplace_back(Vector3{ homeX, homeY, homeZ }, rowDelay);
         }
     }
@@ -226,7 +228,7 @@ bool DroneSwarm::HandlePicking(Ray ray) {
 
 void DroneSwarm::ToggleSwarmActive() { isSwarmActive = !isSwarmActive; AssignDroneTargets(); }
 void DroneSwarm::ResetGround() { groundOffset = {0,0,0}; AssignDroneTargets(); }
-void DroneSwarm::ResetDisplay() { displayOffset = {0,10,0}; displayRotation = {0,0,0}; AssignDroneTargets(); }
+void DroneSwarm::ResetDisplay() { displayOffset = {-26,10,10}; displayRotation = {0,0,0}; AssignDroneTargets(); }
 void DroneSwarm::RandomizeColor() {
     droneDisplayColor = { (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), 255 };
 }
@@ -234,6 +236,7 @@ void DroneSwarm::RandomizeColor() {
 void DroneSwarm::AddDisplayOffset(Vector3 delta) { displayOffset = Vector3Add(displayOffset, delta); AssignDroneTargets(); }
 void DroneSwarm::AddDisplayRotation(Vector3 delta) { displayRotation = Vector3Add(displayRotation, delta); AssignDroneTargets(); }
 void DroneSwarm::AddGroundOffset(Vector3 delta) { groundOffset = Vector3Add(groundOffset, delta); AssignDroneTargets(); }
+Vector3 DroneSwarm::GetGroundOffset() {return groundOffset; }
 void DroneSwarm::AdjustGridWidth(int delta) {
     gridWidth += delta;
     if(gridWidth < 10) gridWidth = 10;

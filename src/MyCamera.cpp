@@ -10,8 +10,8 @@ MyCamera::MyCamera()
     // position Vector3, target Vector3, up Vector3, fovy float, projection int
     // projection is either CAMERA_PERSPECTIVE (depth/fov) or CAMERA_ORTHOGRAPHIC (isometric/flat)
     camera = {
-        { 25, 29, 98 },
-        {26,6, -6},
+        { 0, 20, 76 },
+        {0,23, -11},
         {0,1,0},
         45,
         CAMERA_PERSPECTIVE

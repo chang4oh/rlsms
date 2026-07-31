@@ -64,6 +64,7 @@ public:
     DroneSwarm(int gridGroundSize, float gridSpacing);
     ~DroneSwarm();
 
+    Vector3 GetGroundOffset();
     void InitializeGraphics(Shader shader, float droneSpacing, float droneRadius, int slices);
     void LoadFontData(const std::string& filepath);
     

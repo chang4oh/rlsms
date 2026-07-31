@@ -24,10 +24,9 @@ void Runner::Initialize() {
     SetTargetFPS(60);
 
     // load image
-    int planeMultiplier = 3;
     grassTexture = LoadTexture("resources/concrete.png");
     // create geometry; res x and res y is subdivision
-    groundMesh = GenMeshPlane(gridGroundSize * gridSpacing * planeMultiplier, gridGroundSize * gridSpacing * planeMultiplier,planeMultiplier, planeMultiplier);
+    groundMesh = GenMeshPlane(gridGroundSize * gridSpacing , gridGroundSize * gridSpacing,planeMultiplier, planeMultiplier);
     // load geometry
     groundModel = LoadModelFromMesh(groundMesh);
     // add base color
@@ -168,8 +167,9 @@ void Runner::Update() {
 void Runner::Draw() {
     ClearBackground(DARKGRAY);
     BeginMode3D(camera.GetCamera());
-
-    DrawModel(groundModel, {gridGroundSize * gridSpacing/2 ,-0.01f, gridGroundSize * gridSpacing/2}, 1, WHITE);
+    // draw ground
+    DrawModel(groundModel, {swarm.GetGroundOffset()}, 1, WHITE);
+    // draw moon
     DrawModel(moonModel, lightPosition, 1, WHITE);
 
     swarm.DrawDisplayGrid();
