@@ -4,7 +4,7 @@
 #include <sstream>
 #include <iostream>
 
-DroneSwarm::DroneSwarm() :
+DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
     totalDrones(100), totalDroneRow(10), totalDroneColumn(10),
     activeDroneLimit(0), activeDroneCount(0), isSwarmActive(false),
     lightSpread(1.0f),

@@ -5,34 +5,32 @@
 #include "MyCamera.h"
 #include "DroneSwarm.h"
 
-// Moved constants from Settings.hpp directly into Runner definition
-constexpr int FONT_NORMAL = 32;
-constexpr int WINDOW_WIDTH = 1920;
-constexpr int WINDOW_HEIGHT = 1080;
-
 class Runner {
 private:
+    int FONT_NORMAL = 32;
+    int WINDOW_WIDTH = 1920;
+    int WINDOW_HEIGHT = 1080;
+
     MyCamera camera;
     DroneSwarm swarm;
 
     bool showInstructions = false; // Set to true if you want them visible on startup
-    Shader shader;  // for drone
-    Light light;    // for moon
+    Shader shader{};  // for drone
+    Light light{};    // for moon
     Vector3 lightPosition;  // for moon
 
     // load image
-    Texture2D grassTexture;
-    Texture2D moonTexture;
+    Texture2D grassTexture{};
+    Texture2D moonTexture{};
     // create geometry
-    Mesh groundMesh;
-    Mesh moonMesh;
+    Mesh groundMesh{};
+    Mesh moonMesh{};
     // load geometry
-    Model groundModel;
-    Model moonModel;
+    Model groundModel{};
+    Model moonModel{};
 
-
-    int gridSize;   // width and length of grid
-    float spacing;
+    int gridGroundSize = 35;   // width and length of grid
+    float gridSpacing = 1.5f;
 
     bool toggleCursor;  // tab to hide cursor
     bool toggleWrite; // F1 key
@@ -47,4 +45,5 @@ private:
 public:
     Runner();
     void Run();
+
 };

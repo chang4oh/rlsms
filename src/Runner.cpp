@@ -2,10 +2,10 @@
 #define RLIGHTS_IMPLEMENTATION
 #include "rlights.h"
 
-Runner::Runner() :
-    lightPosition({35 * 1.5f / 2.0f, 100.0f, 35 * 1.5f / 2.0f}), // gridSize * spacing / 2
-    gridSize(35), spacing(1.5f), toggleCursor(true), toggleWrite(true), boxSelected(false)
-{};
+Runner::Runner() : swarm(gridGroundSize, gridSpacing),
+                   lightPosition({35 * 1.5f / 2.0f, 100.0f, 35 * 1.5f / 2.0f}), // gridSize * spacing / 2
+                    toggleCursor(true), toggleWrite(true), boxSelected(false) {
+};
 
 void Runner::Run() {
     Initialize();
@@ -27,7 +27,7 @@ void Runner::Initialize() {
     int planeMultiplier = 3;
     grassTexture = LoadTexture("resources/concrete.png");
     // create geometry; res x and res y is subdivision
-    groundMesh = GenMeshPlane(gridSize * spacing * planeMultiplier, gridSize * spacing * planeMultiplier,planeMultiplier, planeMultiplier);
+    groundMesh = GenMeshPlane(gridGroundSize * gridSpacing * planeMultiplier, gridGroundSize * gridSpacing * planeMultiplier,planeMultiplier, planeMultiplier);
     // load geometry
     groundModel = LoadModelFromMesh(groundMesh);
     // add base color
@@ -53,7 +53,7 @@ void Runner::Initialize() {
     light = CreateLight(LIGHT_DIRECTIONAL, lightPosition, Vector3Zero(), WHITE, shader);
 
     // Initialize Swarm logic completely encapsulated
-    swarm.InitializeGraphics(shader, spacing, 0.25f, 6);
+    swarm.InitializeGraphics(shader, gridSpacing, 0.25f, 6);
     swarm.LoadFontData("drone_font_clean.csv");
     swarm.CreateDrones(10, 10);
     swarm.AssignDroneTargets();
@@ -168,7 +168,7 @@ void Runner::Draw() {
     ClearBackground(DARKGRAY);
     BeginMode3D(camera.GetCamera());
 
-    DrawModel(groundModel, {gridSize * spacing/2 ,-0.01f, gridSize * spacing/2}, 1, WHITE);
+    DrawModel(groundModel, {gridGroundSize * gridSpacing/2 ,-0.01f, gridGroundSize * gridSpacing/2}, 1, WHITE);
     DrawModel(moonModel, lightPosition, 1, WHITE);
 
     swarm.DrawDisplayGrid();

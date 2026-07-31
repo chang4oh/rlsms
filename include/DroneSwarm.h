@@ -15,7 +15,10 @@ struct FontPixel {
 class DroneSwarm {
 private:
     std::vector<Drone> drones;
-    
+    int gridGroundSize;   // width and length of grid
+    float gridSpacing;
+
+
     int totalDrones;
     int totalDroneRow;
     int totalDroneColumn;
@@ -58,7 +61,7 @@ private:
     std::vector<std::string> GetWrappedDisplayLines();
 
 public:
-    DroneSwarm();
+    DroneSwarm(int gridGroundSize, float gridSpacing);
     ~DroneSwarm();
 
     void InitializeGraphics(Shader shader, float droneSpacing, float droneRadius, int slices);
