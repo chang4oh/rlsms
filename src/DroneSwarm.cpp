@@ -8,26 +8,35 @@ DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
     totalDrones(100), totalDroneRow(10), totalDroneColumn(10),
     activeDroneLimit(0), activeDroneCount(0), isSwarmActive(false),
     lightSpread(1.0f),
-    droneLightColor(BLACK), displayLightColor(MAGENTA),
+    droneColor(BLACK), droneDisplayColor(WHITE),
     spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(4),
-    groundOffset({0.0f, 0.0f, 0.0f}), displayOffset({0.0f, 10.0f, 0.0f}),
+    groundOffset({0, 0.0f, 0}), displayOffset({0.0f, 10.0f, 0.0f}),
     displayRotation({0.0f, 0.0f, 0.0f}), scrollIndex(0)
 {}
 
 DroneSwarm::~DroneSwarm() {
-    UnloadModel(sphereModel);
 }
 
 void DroneSwarm::InitializeGraphics(Shader shader, float droneSpacing, float droneRadius, int slices) {
     spacing = droneSpacing;
     radius = droneRadius;
-    sphereMesh = GenMeshSphere(radius, slices, slices);
-    sphereModel = LoadModelFromMesh(sphereMesh);
-    sphereModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
 
-    matInstances = LoadMaterialDefault();
-    matInstances.shader = shader;
-    matInstances.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
+    // Load texture
+    droneTexture = LoadTexture("resources/drone.png");
+
+    // Create mesh (GenMeshSphere provides the UV coordinates we need)
+    droneMesh = GenMeshSphere(radius, slices, slices);
+
+    // Create material
+    droneMaterial = LoadMaterialDefault();
+    droneMaterial.shader = shader;
+
+    // Bind the texture to the diffuse (albedo) map
+    droneMaterial.maps[MATERIAL_MAP_DIFFUSE].texture = droneTexture;
+
+    // IMPORTANT: Raylib's lighting.fs uses 'albedoMap' to sample textures
+    droneMaterial.shader.locs[SHADER_LOC_MAP_DIFFUSE] =
+        GetShaderLocation(droneMaterial.shader, "albedoMap");
 }
 
 void DroneSwarm::CreateDrones(int rows, int cols) {
@@ -42,7 +51,7 @@ void DroneSwarm::CreateDrones(int rows, int cols) {
 
         for (int c = 0; c < cols; c++) {
             float homeX = c * spacing;
-            float homeY = 0.0f;
+            float homeY = 0.0f + radius;    // radius to offset drone from ground
             float homeZ = r * spacing;
 
             // Pass BOTH the position and the calculated delay
@@ -164,19 +173,16 @@ void DroneSwarm::DrawDrones() {
             groundTransforms.push_back(finalTransform);
         }
 
-        if (drones[i].IsSelected()) {
-            DrawModelWires(sphereModel, pos, 3, WHITE);
-        }
     }
-
+    // color when on display
     if (!displayTransforms.empty()) {
-        matInstances.maps[MATERIAL_MAP_DIFFUSE].color = displayLightColor;
-        DrawMeshInstanced(sphereMesh, matInstances, displayTransforms.data(), (int)displayTransforms.size());
+        droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = droneDisplayColor;
+        DrawMeshInstanced(droneMesh, droneMaterial, displayTransforms.data(), (int)displayTransforms.size());
     }
-
+    //
     if (!groundTransforms.empty()) {
-        matInstances.maps[MATERIAL_MAP_DIFFUSE].color = droneLightColor;
-        DrawMeshInstanced(sphereMesh, matInstances, groundTransforms.data(), (int)groundTransforms.size());
+        droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = droneColor;
+        DrawMeshInstanced(droneMesh, droneMaterial, groundTransforms.data(), (int)groundTransforms.size());
     }
 }
 
@@ -220,7 +226,7 @@ void DroneSwarm::ToggleSwarmActive() { isSwarmActive = !isSwarmActive; AssignDro
 void DroneSwarm::ResetGround() { groundOffset = {0,0,0}; AssignDroneTargets(); }
 void DroneSwarm::ResetDisplay() { displayOffset = {0,10,0}; displayRotation = {0,0,0}; AssignDroneTargets(); }
 void DroneSwarm::RandomizeColor() {
-    displayLightColor = { (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), 255 };
+    droneDisplayColor = { (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), 255 };
 }
 
 void DroneSwarm::AddDisplayOffset(Vector3 delta) { displayOffset = Vector3Add(displayOffset, delta); AssignDroneTargets(); }

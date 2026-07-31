@@ -27,8 +27,8 @@ private:
 
     float lightSpread;
 
-    Color droneLightColor;
-    Color displayLightColor;
+    Color droneColor;
+    Color droneDisplayColor;
 
     // Display & Grid Config
     float spacing;
@@ -49,9 +49,9 @@ private:
     std::vector<std::string> rawTextHistory;
 
     // Rendering Data
-    Mesh sphereMesh;
-    Model sphereModel;
-    Material matInstances;
+    Mesh droneMesh;
+    Texture2D droneTexture;
+    Material droneMaterial;
 
     int displayMaxLines = gridHeight;    // Replaces the hardcoded 5
     int displayMaxWidth = gridWidth;   // Replaces the hardcoded 80
