@@ -165,10 +165,10 @@ void Runner::Update() {
         }
 
         // Ground offset
-        if (IsKeyDown(KEY_Z)) swarm.AddGroundOffset({-dt, 0, 0});
-        if (IsKeyDown(KEY_X)) swarm.AddGroundOffset({dt, 0, 0});
-        if (IsKeyDown(KEY_C)) swarm.AddGroundOffset({0, 0, -dt});
-        if (IsKeyDown(KEY_V)) swarm.AddGroundOffset({0, 0, dt});
+        // if (IsKeyDown(KEY_Z)) swarm.AddGroundOffset({-dt, 0, 0});
+        // if (IsKeyDown(KEY_X)) swarm.AddGroundOffset({dt, 0, 0});
+        // if (IsKeyDown(KEY_C)) swarm.AddGroundOffset({0, 0, -dt});
+        // if (IsKeyDown(KEY_V)) swarm.AddGroundOffset({0, 0, dt});
 
         if (IsKeyPressed(KEY_P)) {
             swarm.AdjustDisplayLines(1); // Increase max lines
@@ -226,7 +226,7 @@ void Runner::HUD()
         DrawText("R / F - Rotate Display (X Axis) tilt up/down", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("T / G - Rotate Display (Y Axis) tilt left/right", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("Y / H - Move Display (X Axis) forward/backward", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText("Z X C V - Move Ground", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        // DrawText("Z X C V - Move Ground", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("U / J - Move Moon", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("O / P - Decrease / Increase Display Lines", x, y, FONT_NORMAL, GREEN); y += line; // Added new bind
         DrawText("[ / ] - Decrease / Increase Display Width", x, y, FONT_NORMAL, FONT_COLOR); y += line;
