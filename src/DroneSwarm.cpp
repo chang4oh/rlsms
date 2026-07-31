@@ -183,7 +183,7 @@ void DroneSwarm::DrawDrones() {
         droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = droneDisplayColor;
         DrawMeshInstanced(droneMesh, droneMaterial, displayTransforms.data(), (int)displayTransforms.size());
     }
-    //
+    // base color when in flight or on ground
     if (!groundTransforms.empty()) {
         droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = droneColor;
         DrawMeshInstanced(droneMesh, droneMaterial, groundTransforms.data(), (int)groundTransforms.size());

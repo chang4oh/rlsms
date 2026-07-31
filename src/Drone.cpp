@@ -9,8 +9,15 @@ void Drone::Update(bool isSwarmActive, Vector3 groundOffset, float frameTime) {
     if (isSwarmActive && state == SwarmState::GROUNDED) {
         state = SwarmState::WAITING_TO_LIFT;
     }
-    else if (!isSwarmActive && (state == SwarmState::FLYING || state == SwarmState::LIFTING || state == SwarmState::WAITING_TO_LIFT)) {
-        state = SwarmState::RETURNING;
+    else if (!isSwarmActive) {
+        if (state == SwarmState::WAITING_TO_LIFT) {
+            // Never actually left the ground — just cancel the pending liftoff
+            state = SwarmState::GROUNDED;
+            takeoffDelay = initialDelay;
+        }
+        else if (state == SwarmState::FLYING || state == SwarmState::LIFTING) {
+            state = SwarmState::RETURNING;
+        }
     }
 
     // 2. Execute current state
