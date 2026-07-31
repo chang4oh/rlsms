@@ -32,9 +32,11 @@ void DroneSwarm::InitializeGraphics(Shader shader, float droneSpacing, float dro
     droneMaterial.shader = shader;
 
     // Bind the texture to the diffuse (albedo) map
+    // texture0 is default but is actually named albedoMap on lighting.fs
+    // base color in PBR (Physically Based Rendering), representing surface color without lighting or reflections.
     droneMaterial.maps[MATERIAL_MAP_DIFFUSE].texture = droneTexture;
 
-    // IMPORTANT: Raylib's lighting.fs uses 'albedoMap' to sample textures
+    // IMPORTANT: Raylib's lighting.fs uses 'albedoMap' to sample textures; albedoMap means base color
     droneMaterial.shader.locs[SHADER_LOC_MAP_DIFFUSE] =
         GetShaderLocation(droneMaterial.shader, "albedoMap");
 }

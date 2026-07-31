@@ -53,7 +53,8 @@ void Runner::Initialize() {
     light = CreateLight(LIGHT_DIRECTIONAL, lightPosition, Vector3Zero(), WHITE, shader);
 
     // Initialize Swarm logic completely encapsulated
-    swarm.InitializeGraphics(shader, gridSpacing, 0.25f, 6);
+    int slices = 24; float droneRadius = 0.25f;
+    swarm.InitializeGraphics(shader, gridSpacing, droneRadius, slices);
     swarm.LoadFontData("drone_font_clean.csv");
     swarm.CreateDrones(10, 10);
     swarm.AssignDroneTargets();
