@@ -10,8 +10,8 @@ DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
     lightSpread(1.0f),
     droneColor(BLACK), droneDisplayColor(WHITE),
     spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(4),
-    groundOffset({0,0,0}), displayOffset({-26,10,10}),
-    displayRotation({0.0f, 0.0f, 0.0f}), scrollIndex(0)
+    groundOffset({0,0,0}), displayOffset({-26,20,-30}),
+    displayRotation({40.0f * DEG2RAD, 0.0f, 0.0f})
 {}
 
 DroneSwarm::~DroneSwarm() {
@@ -198,13 +198,13 @@ void DroneSwarm::DrawDisplayGrid() {
         for (int i = 0; i < gridWidth + 1; i++) {
             Vector3 startLocal = { spacing * i, 0.0f, 0.0f };
             Vector3 endLocal = { spacing * i, spacing * gridHeight, 0.0f };
-            DrawLine3D(Vector3Transform(startLocal, transform), Vector3Transform(endLocal, transform), BLACK);
+            DrawLine3D(Vector3Transform(startLocal, transform), Vector3Transform(endLocal, transform), GREEN);
         }
 
         for (int j = 0; j < gridHeight + 1; j++) {
             Vector3 startLocal = { 0.0f, spacing * j, 0.0f };
             Vector3 endLocal = { gridWidth * spacing, spacing * j, 0.0f };
-            DrawLine3D(Vector3Transform(startLocal, transform), Vector3Transform(endLocal, transform), BLACK);
+            DrawLine3D(Vector3Transform(startLocal, transform), Vector3Transform(endLocal, transform), GREEN);
         }
     }
 }
@@ -228,7 +228,7 @@ bool DroneSwarm::HandlePicking(Ray ray) {
 
 void DroneSwarm::ToggleSwarmActive() { isSwarmActive = !isSwarmActive; AssignDroneTargets(); }
 void DroneSwarm::ResetGround() { groundOffset = {0,0,0}; AssignDroneTargets(); }
-void DroneSwarm::ResetDisplay() { displayOffset = {-26,10,10}; displayRotation = {0,0,0}; AssignDroneTargets(); }
+void DroneSwarm::ResetDisplay() { displayOffset = {-26,20,-30}; displayRotation = {40 * DEG2RAD,0,0}; AssignDroneTargets(); }
 void DroneSwarm::RandomizeColor() {
     droneDisplayColor = { (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), 255 };
 }

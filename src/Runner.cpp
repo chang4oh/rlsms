@@ -1,8 +1,9 @@
 #include "Runner.h"
 #define RLIGHTS_IMPLEMENTATION
+#include "rlgl.h"
 #include "rlights.h"
 
-Runner::Runner() : swarm(gridGroundSize, gridSpacing),
+Runner::Runner() : swarm(gridGroundSize, gridSpacing), timerLoc(),
                    lightPosition({35 * 1.5f / 2.0f, 100.0f, 35 * 1.5f / 2.0f}), // gridSize * spacing / 2
                     toggleCursor(true), toggleWrite(true), boxSelected(false) {
 };
@@ -22,6 +23,17 @@ void Runner::Initialize() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "SMS");
     SetTargetFPS(60);
+
+    // skybox
+    starCube = GenMeshCube(1.0f, 1.0f, 1.0f);
+    starSkybox = LoadModelFromMesh(starCube);
+
+    starSkybox.materials[0].shader = LoadShader(
+    "resources/shaders/glsl330/starfield.vs",
+    "resources/shaders/glsl330/starfield.fs"
+    );
+
+    timerLoc = GetShaderLocation(starSkybox.materials[0].shader, "time");
 
     // load image
     grassTexture = LoadTexture("resources/concrete.png");
@@ -66,6 +78,11 @@ void Runner::Update() {
     
     light.position = lightPosition;
     UpdateLightValues(shader, light);
+
+    // skybox
+    float elapsed = (float)GetTime(); // raylib's running time in seconds
+    SetShaderValue(starSkybox.materials[0].shader, timerLoc, &elapsed, SHADER_UNIFORM_FLOAT);
+
 
     float dt = 10.0f * GetFrameTime();
 
@@ -171,9 +188,16 @@ void Runner::Draw() {
     DrawModel(groundModel, {swarm.GetGroundOffset()}, 1, WHITE);
     // draw moon
     DrawModel(moonModel, lightPosition, 1, WHITE);
-
+    // draw displaygrid
     swarm.DrawDisplayGrid();
+    // draw drones instanced
     swarm.DrawDrones();
+    // draw skybox
+    rlDisableBackfaceCulling();
+    rlDisableDepthMask();
+    DrawModel(starSkybox, (Vector3){0,0,0}, 500.0f, WHITE);
+    rlEnableBackfaceCulling();
+    rlEnableDepthMask();
 
     EndMode3D();
     HUD();
@@ -250,5 +274,7 @@ void Runner::HUD()
 
 void Runner::Shutdown() {
     UnloadShader(shader);
+    UnloadShader(starSkybox.materials[0].shader);
+    UnloadModel(starSkybox);
     CloseWindow();
 }

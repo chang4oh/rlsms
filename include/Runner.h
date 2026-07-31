@@ -11,7 +11,7 @@ private:
     int WINDOW_WIDTH = 1920;
     int WINDOW_HEIGHT = 1080;
 
-    int planeMultiplier = 3;
+    int planeMultiplier = 10;
     int gridGroundSize = 35 * planeMultiplier;   // width and length of grid
     float gridSpacing = 1.5f;   // important! have it above swarm, so it actually initializes for object
 
@@ -22,6 +22,11 @@ private:
     Shader shader{};  // for drone
     Light light{};    // for moon
     Vector3 lightPosition;  // for moon
+
+    // skybox
+    Mesh starCube;
+    Model starSkybox;
+    int timerLoc;
 
     // load image
     Texture2D grassTexture{};
