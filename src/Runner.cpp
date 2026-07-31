@@ -83,9 +83,10 @@ void Runner::Update() {
     float elapsed = (float)GetTime(); // raylib's running time in seconds
     SetShaderValue(starSkybox.materials[0].shader, timerLoc, &elapsed, SHADER_UNIFORM_FLOAT);
 
-
+    // change value with dt * actual time
     float dt = 10.0f * GetFrameTime();
 
+    if (IsKeyPressed(KEY_TAB)) showInstructions = !showInstructions;
     if (IsKeyPressed(KEY_F1)) {
         toggleWrite = !toggleWrite; // toggle write
 
@@ -100,7 +101,6 @@ void Runner::Update() {
         swarm.ToggleSwarmActive(); // Or however you flip the boolean
     }
     if (IsKeyPressed(KEY_F6)) swarm.displayToggle = !swarm.displayToggle;
-    if (IsKeyPressed(KEY_F7)) showInstructions = !showInstructions;
     if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
 
     // picker, select drone optional
@@ -120,22 +120,22 @@ void Runner::Update() {
     } else {
         UpdateCamera(&camera.GetCamera(), CAMERA_FREE); // let camera be free anytime; actually don't do that, interferes with keyboard keys
 
-        if (IsKeyDown(KEY_Y)) lightPosition.y += dt;
-        if (IsKeyDown(KEY_H)) lightPosition.y -= dt;
+        if (IsKeyDown(KEY_U)) lightPosition.y += dt;
+        if (IsKeyDown(KEY_J)) lightPosition.y -= dt;
 
         // Display Translations & Rotations passed down
         if (IsKeyDown(KEY_UP))    swarm.AddDisplayOffset({0, dt, 0});
         if (IsKeyDown(KEY_DOWN))  swarm.AddDisplayOffset({0, -dt, 0});
         if (IsKeyDown(KEY_RIGHT)) swarm.AddDisplayOffset({dt, 0, 0});
         if (IsKeyDown(KEY_LEFT))  swarm.AddDisplayOffset({-dt, 0, 0});
-        if (IsKeyDown(KEY_I))     swarm.AddDisplayOffset({0, 0, dt});
-        if (IsKeyDown(KEY_K))     swarm.AddDisplayOffset({0, 0, -dt});
+        if (IsKeyDown(KEY_Y))     swarm.AddDisplayOffset({0, 0, dt});
+        if (IsKeyDown(KEY_H))     swarm.AddDisplayOffset({0, 0, -dt});
         
         float rt = 1.0f * GetFrameTime();
         if (IsKeyDown(KEY_R)) swarm.AddDisplayRotation({rt, 0, 0});
         if (IsKeyDown(KEY_F)) swarm.AddDisplayRotation({-rt, 0, 0});
-        if (IsKeyDown(KEY_U)) swarm.AddDisplayRotation({0, rt, 0});
-        if (IsKeyDown(KEY_J)) swarm.AddDisplayRotation({0, -rt, 0});
+        if (IsKeyDown(KEY_T)) swarm.AddDisplayRotation({0, rt, 0});
+        if (IsKeyDown(KEY_G)) swarm.AddDisplayRotation({0, -rt, 0});
 
         // Grid/Drone adjustments
         if (IsKeyDown(KEY_PERIOD)) swarm.AdjustLightSpread(rt);
@@ -213,7 +213,7 @@ void Runner::HUD()
     DrawText(TextFormat("FPS: %i", GetFPS()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText("SMS Builder", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     // Only draw the long list if the toggle is true
-    DrawText("F7 - Toggle Instructions", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    DrawText("TAB - Toggle Instructions", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     if (showInstructions) {
         DrawText("F1 - Toggle Write", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F2 - Reset Ground ", x, y, FONT_NORMAL, FONT_COLOR); y += line;
@@ -223,16 +223,16 @@ void Runner::HUD()
         DrawText("F6 - Toggle Display Grid", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F7 - Toggle Instructions", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F11 - Toggle Fullscreen", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText("R / F - Rotate Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText("U / J - Rotate Display (Y Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText("I / K - Move Display (X Axis)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText("Z X C V - Move Drone", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText("Y / H - Move Moon", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText(". / , - Increase / Decrease Light Spread", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText("[ / ] - Decrease / Increase Display Width", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("R / F - Rotate Display (X Axis) tilt up/down", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("T / G - Rotate Display (Y Axis) tilt left/right", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("Y / H - Move Display (X Axis) forward/backward", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("Z X C V - Move Ground", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("U / J - Move Moon", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("O / P - Decrease / Increase Display Lines", x, y, FONT_NORMAL, GREEN); y += line; // Added new bind
-        DrawText("Page Up / Down - Scroll Chat History", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("[ / ] - Decrease / Increase Display Width", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("- / = - Decrease / Increase Drone Count", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText(". / , - Decrease / Increase Light Spread", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("Page Up / Down - Scroll Chat History", x, y, FONT_NORMAL, FONT_COLOR); y += line;
     }
     // Swarm Data
     DrawText(TextFormat("Drone Count : %d", swarm.GetTotalDrones()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
