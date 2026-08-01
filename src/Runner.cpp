@@ -182,7 +182,7 @@ void Runner::Update() {
 }
 
 void Runner::Draw() {
-    ClearBackground(DARKGRAY);
+    ClearBackground(BLACK);
     BeginMode3D(camera.GetCamera());
     // draw ground
     DrawModel(groundModel, {swarm.GetGroundOffset()}, 1, WHITE);

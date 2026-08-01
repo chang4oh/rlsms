@@ -39,6 +39,12 @@ void Drone::Update(bool isSwarmActive, Vector3 groundOffset, float frameTime) {
             break;
         }
 
+        /*the drone will go to the targetPosition
+         *position is the current position
+         *targetPosition is the place to move
+         *direction is the difference, normalized, multiplied by speed and current time
+         *set position to targetPosition stabalize position
+         */
         case SwarmState::FLYING: {
             // Constantly track target position so typing updates instantly
             Vector3 dir = Vector3Subtract(targetPosition, position);

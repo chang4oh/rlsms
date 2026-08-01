@@ -21,21 +21,26 @@ void DroneSwarm::InitializeGraphics(Shader shader, float droneSpacing, float dro
     spacing = droneSpacing;
     radius = droneRadius;
 
+    // bloom
+    RenderTexture2D sceneTarget = LoadRenderTexture(GetScreenWidth(), GetScreenHeight());
+    Shader bloomShader = LoadShader(0, "resources/shaders/glsl330/bloom.fs");
+
     // Load texture
-    droneTexture = LoadTexture("resources/drone.png");
+    droneTexture = LoadTexture("resources/drone1.png");
 
     // Create mesh (GenMeshSphere provides the UV coordinates we need)
     droneMesh = GenMeshSphere(radius, slices, slices);
 
     // Create material
-    droneMaterial = LoadMaterialDefault();
-    droneMaterial.shader = shader;
+    droneMaterial = LoadMaterialDefault();  // default material
+    droneMaterial.shader = shader;  // default shader
 
     // Bind the texture to the diffuse (albedo) map
     // texture0 is default but is actually named albedoMap on lighting.fs
     // base color in PBR (Physically Based Rendering), representing surface color without lighting or reflections.
     droneMaterial.maps[MATERIAL_MAP_DIFFUSE].texture = droneTexture;
-
+    // Tint pass: WHITE = no darkening, texture shows at full brightness
+    droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
     // IMPORTANT: Raylib's lighting.fs uses 'albedoMap' to sample textures; albedoMap means base color
     droneMaterial.shader.locs[SHADER_LOC_MAP_DIFFUSE] =
         GetShaderLocation(droneMaterial.shader, "albedoMap");
@@ -77,55 +82,52 @@ void DroneSwarm::AssignDroneTargets() {
     Matrix transform = GetDisplayTransform();
     std::vector<std::string> displayLines = GetWrappedDisplayLines();
 
-    // Track which lines actually got fully or partially rendered
-    std::vector<std::string> renderedLines;
+    bool outOfDrones = false; // Flag to break outer loop if we run out
 
     // 1. ASSIGN TEXT DRONES (LOOPING FROM BOTTOM TO TOP)
-    // We start at the last index (newest text/bottom row) and work our way up to index 0.
     for (int i = (int)displayLines.size() - 1; i >= 0; i--) {
+        if (outOfDrones) break;
+
         std::string textStr = displayLines[i];
-
-        // Check if we have enough drones left to render at least a reasonable amount,
-        // or check drone availability per pixel below.
-        if (activeDroneCount >= totalDrones) {
-            // Out of drones! Stop adding older lines entirely.
-            break;
-        }
-
         int currentColumnOffset = 0;
         int rowFromBottom = (int)displayLines.size() - 1 - i;
         float localY = rowFromBottom * (7 * spacing);
 
-        // Optional safety: if a single line requires more drones than we have left in total,
-        // you can choose whether to break or let it partial-render.
-        // Breaking ensures no lines are half-cut.
-
         for (char c : textStr) {
             auto pixelsIt = charPixelMap.find(c);
+
+            // --- NEW: Count how many drones this character needs first ---
+            int neededDrones = 0;
             if (pixelsIt != charPixelMap.end()) {
                 for (const auto& pixel : pixelsIt->second) {
+                    if (pixel.droneOn) neededDrones++;
+                }
+            }
 
+            // Check if we have enough drones for the ENTIRE character
+            if (activeDroneCount + neededDrones > totalDrones) {
+                outOfDrones = true;
+                break; // Out of drones! Stop assigning mid-line to prevent partial characters.
+            }
+
+            // --- Proceed to assign targets since we know we have enough ---
+            if (pixelsIt != charPixelMap.end()) {
+                for (const auto& pixel : pixelsIt->second) {
                     if (pixel.droneOn) {
-                        if (activeDroneCount < totalDrones) {
-                            float invertedRow = 7 - pixel.rowIndex;
-                            float localX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
-                            float finalLocalY = localY + ((spacing * invertedRow) - (spacing / 2.0f));
+                        float invertedRow = 7 - pixel.rowIndex;
+                        float localX = (spacing / 2.0f) + (spacing * (currentColumnOffset + pixel.colIndex));
+                        float finalLocalY = localY + ((spacing * invertedRow) - (spacing / 2.0f));
 
-                            Vector3 localPos = { localX, finalLocalY, 0.0f };
+                        Vector3 localPos = { localX, finalLocalY, 0.0f };
 
-                            if (isSwarmActive) {
-                                drones[activeDroneCount].SetTargetPosition(Vector3Transform(localPos, transform));
-                            } else {
-                                Vector3 home = drones[activeDroneCount].GetHomePosition();
-                                drones[activeDroneCount].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
-                            }
-
-                            activeDroneCount++;
+                        if (isSwarmActive) {
+                            drones[activeDroneCount].SetTargetPosition(Vector3Transform(localPos, transform));
                         } else {
-                            // We ran out of drones mid-character.
-                            // Breaking inner loops prevents partial ghost pixels.
-                            break;
+                            Vector3 home = drones[activeDroneCount].GetHomePosition();
+                            drones[activeDroneCount].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
                         }
+
+                        activeDroneCount++;
                     }
                 }
             }
@@ -165,25 +167,39 @@ void DroneSwarm::DrawDrones() {
     displayTransforms.reserve(activeDroneCount);
     groundTransforms.reserve(drones.size() - activeDroneCount);
 
+    // Distance threshold to consider a drone "seated" (adjust if they snap in too early/late)
+    const float seatedThreshold = 0.2f;
+
     for (int i = 0; i < drones.size(); i++) {
         Matrix scale = MatrixScale(lightSpread, lightSpread, lightSpread);
         Vector3 pos = drones[i].GetPosition();
         Matrix trans = MatrixTranslate(pos.x, pos.y, pos.z);
         Matrix finalTransform = MatrixMultiply(scale, trans);
 
-        if (i < activeDroneCount) {
-            displayTransforms.push_back(finalTransform);
+        if (i < activeDroneCount && isSwarmActive) {
+            // Check if the drone has reached its display destination
+            Vector3 targetPos = drones[i].GetTargetPosition();
+            float dist = Vector3Distance(pos, targetPos);
+
+            if (dist <= seatedThreshold) {
+                // Drone is seated in the grid
+                displayTransforms.push_back(finalTransform);
+            } else {
+                // Drone is assigned but still flying to position
+                groundTransforms.push_back(finalTransform);
+            }
         } else {
+            // Unused drones or swarm is inactive (landing)
             groundTransforms.push_back(finalTransform);
         }
-
     }
-    // color when on display
+
+    // color when on display and fully seated
     if (!displayTransforms.empty()) {
         droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = droneDisplayColor;
         DrawMeshInstanced(droneMesh, droneMaterial, displayTransforms.data(), (int)displayTransforms.size());
     }
-    // base color when in flight or on ground
+    // base color when in flight, returning, or idle
     if (!groundTransforms.empty()) {
         droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = droneColor;
         DrawMeshInstanced(droneMesh, droneMaterial, groundTransforms.data(), (int)groundTransforms.size());
