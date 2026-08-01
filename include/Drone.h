@@ -14,6 +14,8 @@ enum class SwarmState {
 
 class Drone {
 private:
+    int charID = -1;
+
     Vector3 position;
     Vector3 targetPosition;
     Vector3 homePosition;
@@ -45,4 +47,7 @@ public:
     void SetPosition(Vector3 pos);
     void SetTargetPosition(Vector3 target);
     void SetSelected(bool sel);
+
+    void SetCharID(int id);
+    int GetCharID() const;
 };

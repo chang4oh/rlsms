@@ -110,3 +110,6 @@ bool Drone::IsSelected() const { return selected; }
 void Drone::SetPosition(Vector3 pos) { position = pos; }
 void Drone::SetTargetPosition(Vector3 target) { targetPosition = target; }
 void Drone::SetSelected(bool sel) { selected = sel; }
+
+int Drone::GetCharID() const { return charID; }
+void Drone::SetCharID(int charID) { this->charID = charID; }

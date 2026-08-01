@@ -78,7 +78,13 @@ void DroneSwarm::AssignDroneTargets() {
     Matrix transform = GetDisplayTransform();
     std::vector<std::string> displayLines = GetWrappedDisplayLines();
 
-    bool outOfDrones = false; // Flag to break outer loop if we run out
+    bool outOfDrones = false;
+    int characterCounter = 0; // Unique ID for each character instance
+
+    // Reset all character IDs initially
+    for (auto& drone : drones) {
+        drone.SetCharID(-1);
+    }
 
     // 1. ASSIGN TEXT DRONES (LOOPING FROM BOTTOM TO TOP)
     for (int i = (int)displayLines.size() - 1; i >= 0; i--) {
@@ -92,7 +98,7 @@ void DroneSwarm::AssignDroneTargets() {
         for (char c : textStr) {
             auto pixelsIt = charPixelMap.find(c);
 
-            // --- NEW: Count how many drones this character needs first ---
+            // Count drones needed for this character
             int neededDrones = 0;
             if (pixelsIt != charPixelMap.end()) {
                 for (const auto& pixel : pixelsIt->second) {
@@ -100,13 +106,15 @@ void DroneSwarm::AssignDroneTargets() {
                 }
             }
 
-            // Check if we have enough drones for the ENTIRE character
+            // Check if we have enough drones left for the entire character
             if (activeDroneCount + neededDrones > totalDrones) {
                 outOfDrones = true;
-                break; // Out of drones! Stop assigning mid-line to prevent partial characters.
+                break; // Stop to prevent partial characters
             }
 
-            // --- Proceed to assign targets since we know we have enough ---
+            int currentCharID = characterCounter++;
+
+            // Assign targets and set charID
             if (pixelsIt != charPixelMap.end()) {
                 for (const auto& pixel : pixelsIt->second) {
                     if (pixel.droneOn) {
@@ -123,6 +131,9 @@ void DroneSwarm::AssignDroneTargets() {
                             drones[activeDroneCount].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
                         }
 
+                        // Associate this drone with the current character instance
+                        drones[activeDroneCount].SetCharID(currentCharID);
+
                         activeDroneCount++;
                     }
                 }
@@ -132,8 +143,9 @@ void DroneSwarm::AssignDroneTargets() {
         }
     }
 
-    // 2. ASSIGN UNUSED DRONES (The remaining fleet goes to the holding block)
+    // 2. ASSIGN UNUSED DRONES
     for (int i = activeDroneCount; i < totalDrones; i++) {
+        drones[i].SetCharID(-1);
         if (isSwarmActive) {
             int holdingCols = 30;
             float localX = (i % holdingCols) * spacing;
@@ -163,39 +175,57 @@ void DroneSwarm::DrawDrones() {
     displayTransforms.reserve(activeDroneCount);
     groundTransforms.reserve(drones.size() - activeDroneCount);
 
-    // Distance threshold to consider a drone "seated" (adjust if they snap in too early/late)
     const float seatedThreshold = 0.2f;
 
+    // Track which character IDs are 100% seated
+    std::unordered_map<int, bool> charIsSeated;
+
+    if (isSwarmActive) {
+        // Step A: Assume all active character IDs are fully seated
+        for (int i = 0; i < activeDroneCount; i++) {
+            int id = drones[i].GetCharID();
+            if (id != -1 && charIsSeated.find(id) == charIsSeated.end()) {
+                charIsSeated[id] = true;
+            }
+        }
+
+        // Step B: If ANY drone in a character is NOT seated, mark that charID false
+        for (int i = 0; i < activeDroneCount; i++) {
+            int id = drones[i].GetCharID();
+            if (id != -1) {
+                Vector3 pos = drones[i].GetPosition();
+                Vector3 targetPos = drones[i].GetTargetPosition();
+                if (Vector3Distance(pos, targetPos) > seatedThreshold) {
+                    charIsSeated[id] = false;
+                }
+            }
+        }
+    }
+
+    // Step C: Build transformation matrices
     for (int i = 0; i < drones.size(); i++) {
         Matrix scale = MatrixScale(lightSpread, lightSpread, lightSpread);
         Vector3 pos = drones[i].GetPosition();
         Matrix trans = MatrixTranslate(pos.x, pos.y, pos.z);
         Matrix finalTransform = MatrixMultiply(scale, trans);
 
-        if (i < activeDroneCount && isSwarmActive) {
-            // Check if the drone has reached its display destination
-            Vector3 targetPos = drones[i].GetTargetPosition();
-            float dist = Vector3Distance(pos, targetPos);
+        int id = drones[i].GetCharID();
 
-            if (dist <= seatedThreshold) {
-                // Drone is seated in the grid
-                displayTransforms.push_back(finalTransform);
-            } else {
-                // Drone is assigned but still flying to position
-                groundTransforms.push_back(finalTransform);
-            }
+        // Only draw in display color if swarm is active AND the whole character is seated
+        if (i < activeDroneCount && isSwarmActive && id != -1 && charIsSeated[id] == true) {
+            displayTransforms.push_back(finalTransform);
         } else {
-            // Unused drones or swarm is inactive (landing)
             groundTransforms.push_back(finalTransform);
         }
     }
 
-    // color when on display and fully seated
+    // Render seated character display color
     if (!displayTransforms.empty()) {
         droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = droneDisplayColor;
         DrawMeshInstanced(droneMesh, droneMaterial, displayTransforms.data(), (int)displayTransforms.size());
     }
-    // base color when in flight, returning, or idle
+
+    // Render moving/ground/unassigned base color
     if (!groundTransforms.empty()) {
         droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = droneColor;
         DrawMeshInstanced(droneMesh, droneMaterial, groundTransforms.data(), (int)groundTransforms.size());
