@@ -21,10 +21,6 @@ void DroneSwarm::InitializeGraphics(Shader shader, float droneSpacing, float dro
     spacing = droneSpacing;
     radius = droneRadius;
 
-    // bloom
-    RenderTexture2D sceneTarget = LoadRenderTexture(GetScreenWidth(), GetScreenHeight());
-    Shader bloomShader = LoadShader(0, "resources/shaders/glsl330/bloom.fs");
-
     // Load texture
     droneTexture = LoadTexture("resources/drone1.png");
 

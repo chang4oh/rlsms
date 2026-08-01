@@ -33,6 +33,24 @@ void Runner::Initialize() {
     "resources/shaders/glsl330/starfield.fs"
     );
 
+    // bloom/glow setup
+    int glowWidth  = GetScreenWidth()  / 2;
+    int glowHeight = GetScreenHeight() / 2;
+
+    glowTarget = LoadRenderTexture(glowWidth, glowHeight);
+
+    // Optional but recommended: smooth filtering so the low-res glow
+    // doesn't look blocky when scaled back up to screen size
+    SetTextureFilter(glowTarget.texture, TEXTURE_FILTER_BILINEAR);
+
+    sceneTarget = LoadRenderTexture(GetScreenWidth(), GetScreenHeight());
+    bloomShader = LoadShader(0, "resources/shaders/glsl330/bloom.fs");
+
+    bloomSizeLoc = GetShaderLocation(bloomShader, "size");
+    Vector2 screenSize = { (float)GetScreenWidth(), (float)GetScreenHeight() };
+    SetShaderValue(bloomShader, bloomSizeLoc, &screenSize, SHADER_UNIFORM_VEC2);
+
+
     timerLoc = GetShaderLocation(starSkybox.materials[0].shader, "time");
 
     // load image
@@ -72,6 +90,19 @@ void Runner::Initialize() {
 }
 
 void Runner::Update() {
+    // bloom to update if window is resized
+    if (IsWindowResized()) {
+        UnloadRenderTexture(glowTarget);
+
+        int glowWidth  = GetScreenWidth() ;
+        int glowHeight = GetScreenHeight() ;
+        glowTarget = LoadRenderTexture(glowWidth, glowHeight);
+        SetTextureFilter(glowTarget.texture, TEXTURE_FILTER_BILINEAR);
+
+        Vector2 glowSize = { (float)glowWidth, (float)glowHeight };
+        SetShaderValue(bloomShader, bloomSizeLoc, &glowSize, SHADER_UNIFORM_VEC2);
+    }
+
     camera.Update();
     float cameraPos[3] = { camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z };
     SetShaderValue(shader, shader.locs[SHADER_LOC_VECTOR_VIEW], cameraPos, SHADER_UNIFORM_VEC3);
@@ -182,24 +213,40 @@ void Runner::Update() {
 }
 
 void Runner::Draw() {
-    ClearBackground(BLACK);
+    // ---- PASS 1: render ONLY drone + moon into a half-res offscreen texture ----
+    BeginTextureMode(glowTarget);
+        ClearBackground(BLACK);
+        BeginMode3D(camera.GetCamera());
+            DrawModel(moonModel, lightPosition, 1, WHITE);
+            swarm.DrawDrones();
+        EndMode3D();
+    EndTextureMode();
+
+    // ---- PASS 2: normal scene, drawn directly to the screen ----
+    ClearBackground(DARKGRAY);
     BeginMode3D(camera.GetCamera());
-    // draw ground
     DrawModel(groundModel, {swarm.GetGroundOffset()}, 1, WHITE);
-    // draw moon
     DrawModel(moonModel, lightPosition, 1, WHITE);
-    // draw displaygrid
     swarm.DrawDisplayGrid();
-    // draw drones instanced
     swarm.DrawDrones();
-    // draw skybox
+
     rlDisableBackfaceCulling();
     rlDisableDepthMask();
     DrawModel(starSkybox, (Vector3){0,0,0}, 500.0f, WHITE);
     rlEnableBackfaceCulling();
     rlEnableDepthMask();
-
     EndMode3D();
+
+    // ---- PASS 3: composite blurred glow on top, additively, in 2D ----
+    BeginBlendMode(BLEND_ADDITIVE);
+    BeginShaderMode(bloomShader);
+    DrawTexturePro(glowTarget.texture,
+        (Rectangle){ 0, 0, (float)glowTarget.texture.width, -(float)glowTarget.texture.height },
+        (Rectangle){ 0, 0, (float)GetScreenWidth(), (float)GetScreenHeight() },
+        (Vector2){ 0, 0 }, 0.0f, WHITE);
+    EndShaderMode();
+    EndBlendMode();
+
     HUD();
 }
 
@@ -276,5 +323,7 @@ void Runner::Shutdown() {
     UnloadShader(shader);
     UnloadShader(starSkybox.materials[0].shader);
     UnloadModel(starSkybox);
+    UnloadRenderTexture(sceneTarget);
+    UnloadShader(bloomShader);
     CloseWindow();
 }

@@ -11,6 +11,12 @@ private:
     int WINDOW_WIDTH = 1920;
     int WINDOW_HEIGHT = 1080;
 
+    // bloom drone
+    RenderTexture2D glowTarget;
+    RenderTexture2D sceneTarget;
+    Shader bloomShader;
+    int bloomSizeLoc;
+
     int planeMultiplier = 10;
     int gridGroundSize = 35 * planeMultiplier;   // width and length of grid
     float gridSpacing = 1.5f;   // important! have it above swarm, so it actually initializes for object
