@@ -77,6 +77,7 @@ void Runner::Initialize() {
     shader.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocationAttrib(shader, "instanceTransform");
 
     int ambientLoc = GetShaderLocation(shader, "ambient");
+    printf("ambientLoc = %d\n", ambientLoc);
     SetShaderValue(shader, ambientLoc, (float[4]){ 0.2f, 0.2f, 0.2f, 1.0f }, SHADER_UNIFORM_VEC4);
 
     light = CreateLight(LIGHT_DIRECTIONAL, lightPosition, Vector3Zero(), WHITE, shader);
@@ -139,7 +140,13 @@ void Runner::Update() {
     //     Ray ray = GetMouseRay(GetMousePosition(), camera.GetCamera());
     //     boxSelected = swarm.HandlePicking(ray);
     // }
-
+    // Scrolling
+    if (IsKeyPressed(KEY_PAGE_UP)) {
+        swarm.ScrollUp();
+    }
+    if (IsKeyPressed(KEY_PAGE_DOWN)) {
+        swarm.ScrollDown();
+    }
     if (toggleWrite && swarm.isSwarmActive) {
         int key = GetCharPressed();
         while (key > 0) {
@@ -171,13 +178,7 @@ void Runner::Update() {
         // Grid/Drone adjustments
         if (IsKeyDown(KEY_PERIOD)) swarm.AdjustLightSpread(rt);
         if (IsKeyDown(KEY_COMMA))  swarm.AdjustLightSpread(-rt);
-        // Scrolling
-        if (IsKeyPressed(KEY_PAGE_UP)) {
-            swarm.ScrollUp();
-        }
-        if (IsKeyPressed(KEY_PAGE_DOWN)) {
-            swarm.ScrollDown();
-        }
+
 
         // Adjusting Display Width
         if (IsKeyPressed(KEY_RIGHT_BRACKET)) {
@@ -213,7 +214,7 @@ void Runner::Update() {
 }
 
 void Runner::Draw() {
-    // ---- PASS 1: render ONLY drone + moon into a half-res offscreen texture ----
+    // ---- PASS 1: render ONLY drone
     BeginTextureMode(glowTarget);
         ClearBackground(BLACK);
         BeginMode3D(camera.GetCamera());

@@ -7,7 +7,7 @@
 DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
     totalDrones(100), totalDroneRow(10), totalDroneColumn(10),
     activeDroneLimit(0), activeDroneCount(0), isSwarmActive(false),
-    lightSpread(1.0f),
+    lightSpread(.5f),
     droneColor(BLACK), droneDisplayColor(WHITE),
     spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(4),
     displayOffset({-26,20,-30}),
@@ -39,7 +39,7 @@ void DroneSwarm::InitializeGraphics(Shader shader, float droneSpacing, float dro
     droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
     // IMPORTANT: Raylib's lighting.fs uses 'albedoMap' to sample textures; albedoMap means base color
     droneMaterial.shader.locs[SHADER_LOC_MAP_DIFFUSE] =
-        GetShaderLocation(droneMaterial.shader, "albedoMap");
+        GetShaderLocation(droneMaterial.shader, "texture0");
 }
 
 void DroneSwarm::CreateDrones(int rows, int cols) {
@@ -275,6 +275,7 @@ void DroneSwarm::RandomizeColor() {
     droneDisplayColor = { (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), 255 };
 }
 
+
 void DroneSwarm::AddDisplayOffset(Vector3 delta) { displayOffset = Vector3Add(displayOffset, delta); AssignDroneTargets(); }
 void DroneSwarm::AddDisplayRotation(Vector3 delta) { displayRotation = Vector3Add(displayRotation, delta); AssignDroneTargets(); }
 void DroneSwarm::AdjustGridWidth(int delta) {
@@ -373,23 +374,24 @@ void DroneSwarm::LoadFontData(const std::string& filepath) {
 
 std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
     std::vector<std::string> wrappedLines;
-    const int kSpaceWidth = 4;
+    const int kSpaceWidth = 4;  // a default width if unfamiliar character appears
 
     auto wrapString = [&](const std::string& str) {
         // FIX: If the string is completely empty, force a blank line.
         // This ensures pressing 'Enter' visually creates a new line.
         if (str.empty()) {
-            wrappedLines.push_back("");
+            wrappedLines.push_back(""); // if input string is empty then make an emptyline
             return;
         }
 
-        std::stringstream ss(str);
-        std::string word;
-        std::string currentLine = "";
-        int currentLineWidth = 0;
-
+        std::stringstream ss(str);  // read the input string
+        std::string word;   // a single word
+        std::string currentLine = "";   // current line default empty
+        int currentLineWidth = 0;   // width of line default empty
+        // inputs the whole string to stringstream ss
         while (ss >> word) {
-            int wordWidth = 0;
+            int wordWidth = 0;  // current word width default 0
+
             for (char c : word) wordWidth += charWidthMap.count(c) ? charWidthMap[c] : kSpaceWidth;
 
             // Rule 3: Word is longer than the entire grid. Force split.
