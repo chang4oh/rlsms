@@ -36,7 +36,40 @@ set(RAYLIB_BUILD_EXAMPLES OFF CACHE INTERNAL "")
 # Actually downloads/configures raylib.
 FetchContent_MakeAvailable(raylib)
 
+# -----------------------------
+# Download rlImGui
+# -----------------------------
+FetchContent_Declare(
+        rlimgui
+        GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
+        GIT_TAG main
+)
+FetchContent_MakeAvailable(rlimgui)
 
+FetchContent_Declare(
+        imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG docking
+)
+FetchContent_MakeAvailable(imgui)
+
+# Build rlImGui + ImGui as one static library ourselves,
+# since rlImGui doesn't ship a CMake target.
+add_library(rlImGui STATIC
+        ${rlimgui_SOURCE_DIR}/rlImGui.cpp
+        ${imgui_SOURCE_DIR}/imgui.cpp
+        ${imgui_SOURCE_DIR}/imgui_draw.cpp
+        ${imgui_SOURCE_DIR}/imgui_tables.cpp
+        ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+        ${imgui_SOURCE_DIR}/imgui_demo.cpp
+)
+
+target_include_directories(rlImGui PUBLIC
+        ${rlimgui_SOURCE_DIR}
+        ${imgui_SOURCE_DIR}
+)
+
+target_link_libraries(rlImGui PUBLIC raylib)
 
 # -----------------------------
 # Create a reusable setup function
@@ -61,7 +94,7 @@ function(setup_raylib_target target)
     # Example:
     # target_link_libraries(rlsms PRIVATE raylib)
     #
-    target_link_libraries(${target} PRIVATE raylib)
+    target_link_libraries(${target} PRIVATE raylib rlImGui)
 
 
     # Tell this executable where to find headers.
