@@ -4,7 +4,9 @@ Drone::Drone(Vector3 startPos, float delay) :
     position(startPos), targetPosition(startPos), homePosition(startPos),
     selected(false), state(SwarmState::GROUNDED), takeoffDelay(delay), initialDelay(delay) {}
 
-void Drone::Update(bool isSwarmActive, Vector3 groundOffset, float frameTime) {
+
+
+void Drone::Update(bool isSwarmActive, float frameTime) {
     // 1. Check for global state changes (F5 toggle)
     if (isSwarmActive && state == SwarmState::GROUNDED) {
         state = SwarmState::WAITING_TO_LIFT;
@@ -29,7 +31,7 @@ void Drone::Update(bool isSwarmActive, Vector3 groundOffset, float frameTime) {
 
         case SwarmState::LIFTING: {
             // Move strictly up (+Y)
-            float targetY = homePosition.y + groundOffset.y + LIFT_HEIGHT;
+            float targetY = homePosition.y + LIFT_HEIGHT;
             position.y += LIFT_SPEED * frameTime;
 
             if (position.y >= targetY) {
@@ -65,9 +67,9 @@ void Drone::Update(bool isSwarmActive, Vector3 groundOffset, float frameTime) {
         case SwarmState::RETURNING: {
             // Calculate coordinates strictly ABOVE the home pad
             Vector3 hoverTarget = {
-                homePosition.x + groundOffset.x,
-                homePosition.y + groundOffset.y + LIFT_HEIGHT,
-                homePosition.z + groundOffset.z
+                homePosition.x,
+                homePosition.y + LIFT_HEIGHT,
+                homePosition.z
             };
 
             Vector3 dir = Vector3Subtract(hoverTarget, position);
@@ -90,7 +92,7 @@ void Drone::Update(bool isSwarmActive, Vector3 groundOffset, float frameTime) {
 
         case SwarmState::LANDING: {
             // Move strictly down (-Y)
-            float groundY = homePosition.y + groundOffset.y;
+            float groundY = homePosition.y;
             position.y -= LAND_SPEED * frameTime;
 
             if (position.y <= groundY) {

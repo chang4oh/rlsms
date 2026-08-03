@@ -37,7 +37,6 @@ private:
     float gridWidth;
     float gridHeight;
 
-    Vector3 groundOffset;
     Vector3 displayOffset;
     Vector3 displayRotation;
 
@@ -64,10 +63,11 @@ public:
     DroneSwarm(int gridGroundSize, float gridSpacing);
     ~DroneSwarm();
 
-    Vector3 GetGroundOffset();
     void InitializeGraphics(Shader shader, float droneSpacing, float droneRadius, int slices);
     void LoadFontData(const std::string& filepath);
-    
+
+    bool IsSwarmActive();   // to check beginning of the program before write
+
     void CreateDrones(int totalCol, int totalRow);
     void AssignDroneTargets();
     void AnimateDrones();
@@ -88,7 +88,6 @@ public:
     
     void AddDisplayOffset(Vector3 delta);
     void AddDisplayRotation(Vector3 delta);
-    void AddGroundOffset(Vector3 delta);
     void AdjustGridWidth(int delta);
     void AdjustGridLines(int delta);
     void AdjustDroneCount(int rowDelta);
@@ -108,7 +107,6 @@ public:
     std::string GetDisplayText() const { return displayText; }
     Matrix GetDisplayTransform() const;
 
-    Vector3 GetGroundOffset() const { return groundOffset; }
     Vector3 GetDisplayOffset() const { return displayOffset; }
     Vector3 GetDisplayRotation() const { return displayRotation; }
     int GetDisplayMaxLines() const { return displayMaxLines; }

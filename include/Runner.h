@@ -44,7 +44,6 @@ private:
     Model groundModel{};
     Model moonModel{};
 
-
     bool toggleCursor;  // tab to hide cursor
     bool toggleWrite; // F1 key
     bool boxSelected; // Tracks UI selection state

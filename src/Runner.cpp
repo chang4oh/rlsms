@@ -140,7 +140,7 @@ void Runner::Update() {
     //     boxSelected = swarm.HandlePicking(ray);
     // }
 
-    if (toggleWrite) {
+    if (toggleWrite && swarm.isSwarmActive) {
         int key = GetCharPressed();
         while (key > 0) {
             if ((key >= 32) && (key <= 125)) swarm.ProcessTyping(key);
@@ -225,7 +225,7 @@ void Runner::Draw() {
     // ---- PASS 2: normal scene, drawn directly to the screen ----
     ClearBackground(DARKGRAY);
     BeginMode3D(camera.GetCamera());
-    DrawModel(groundModel, {swarm.GetGroundOffset()}, 1, WHITE);
+    DrawModel(groundModel, {}, 1, WHITE);
     DrawModel(moonModel, lightPosition, 1, WHITE);
     swarm.DrawDisplayGrid();
     swarm.DrawDrones();
@@ -293,19 +293,23 @@ void Runner::HUD()
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
 
     // Swarm Positional Data (Properly linked to Swarm, not Camera)
-    Vector3 groundPos = swarm.GetGroundOffset();
     Vector3 dispPos = swarm.GetDisplayOffset();
     Vector3 dispRot = swarm.GetDisplayRotation();
 
-    DrawText(TextFormat("Ground Drone Grid Position : X %.2f  Y %.2f  Z %.2f", groundPos.x, groundPos.y, groundPos.z),
-        x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Display Grid Position  : X %.2f  Y %.2f  Z %.2f", dispPos.x, dispPos.y, dispPos.z),
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Display Grid Angle  : X %.2f  Y %.2f  Z %.2f", dispRot.x, dispRot.y, dispRot.z),
         x, y, FONT_NORMAL, FONT_COLOR); y += line;
 
     // Centered Screen UI
-    const char* modeText = TextFormat("Mode : %s", toggleWrite ? "Write" : "No Write");
+
+    const char* flagText = TextFormat("Mode : %s", swarm.isSwarmActive ? "" : "Warning: No writing before liftoff (F5)");
+    if (toggleWrite && !swarm.isSwarmActive) {
+        DrawText(flagText, (GetScreenWidth() - MeasureText(flagText, FONT_NORMAL)) / 2,
+    (int)(GetScreenHeight() * 0.5f + FONT_NORMAL + FONT_NORMAL), FONT_NORMAL, RED);
+    }
+
+    const char* modeText = TextFormat("Mode : %s", toggleWrite && swarm.isSwarmActive ? "Write" : "No Write");
     DrawText(modeText, (GetScreenWidth() - MeasureText(modeText, FONT_NORMAL)) / 2,
         (int)(GetScreenHeight() * 0.5f + FONT_NORMAL), FONT_NORMAL, GREEN);
 

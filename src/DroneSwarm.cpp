@@ -10,7 +10,7 @@ DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
     lightSpread(1.0f),
     droneColor(BLACK), droneDisplayColor(WHITE),
     spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(4),
-    groundOffset({0,0,0}), displayOffset({-26,20,-30}),
+    displayOffset({-26,20,-30}),
     displayRotation({40.0f * DEG2RAD, 0.0f, 0.0f})
 {}
 
@@ -128,7 +128,7 @@ void DroneSwarm::AssignDroneTargets() {
                             drones[activeDroneCount].SetTargetPosition(Vector3Transform(localPos, transform));
                         } else {
                             Vector3 home = drones[activeDroneCount].GetHomePosition();
-                            drones[activeDroneCount].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
+                            drones[activeDroneCount].SetTargetPosition({home.x, home.y, home.z});
                         }
 
                         // Associate this drone with the current character instance
@@ -155,7 +155,7 @@ void DroneSwarm::AssignDroneTargets() {
             drones[i].SetTargetPosition(Vector3Transform(localPos, transform));
         } else {
             Vector3 home = drones[i].GetHomePosition();
-            drones[i].SetTargetPosition({home.x + groundOffset.x, home.y + groundOffset.y, home.z + groundOffset.z});
+            drones[i].SetTargetPosition({home.x, home.y, home.z});
         }
     }
 }
@@ -163,7 +163,7 @@ void DroneSwarm::AssignDroneTargets() {
 void DroneSwarm::AnimateDrones() {
     float frameTime = GetFrameTime();
     for (auto& drone : drones) {
-        drone.Update(isSwarmActive, groundOffset, frameTime);
+        drone.Update(isSwarmActive, frameTime);
 
     }
 }
@@ -267,9 +267,9 @@ bool DroneSwarm::HandlePicking(Ray ray) {
 }
 
 // ================= Input Mutations =================
-
+bool DroneSwarm::IsSwarmActive() {return isSwarmActive;}
 void DroneSwarm::ToggleSwarmActive() { isSwarmActive = !isSwarmActive; AssignDroneTargets(); }
-void DroneSwarm::ResetGround() { groundOffset = {0,0,0}; AssignDroneTargets(); }
+void DroneSwarm::ResetGround() { AssignDroneTargets(); }
 void DroneSwarm::ResetDisplay() { displayOffset = {-26,20,-30}; displayRotation = {40 * DEG2RAD,0,0}; AssignDroneTargets(); }
 void DroneSwarm::RandomizeColor() {
     droneDisplayColor = { (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), (unsigned char)GetRandomValue(50, 255), 255 };
@@ -277,8 +277,6 @@ void DroneSwarm::RandomizeColor() {
 
 void DroneSwarm::AddDisplayOffset(Vector3 delta) { displayOffset = Vector3Add(displayOffset, delta); AssignDroneTargets(); }
 void DroneSwarm::AddDisplayRotation(Vector3 delta) { displayRotation = Vector3Add(displayRotation, delta); AssignDroneTargets(); }
-void DroneSwarm::AddGroundOffset(Vector3 delta) { groundOffset = Vector3Add(groundOffset, delta); AssignDroneTargets(); }
-Vector3 DroneSwarm::GetGroundOffset() {return groundOffset; }
 void DroneSwarm::AdjustGridWidth(int delta) {
     gridWidth += delta;
     if(gridWidth < 10) gridWidth = 10;

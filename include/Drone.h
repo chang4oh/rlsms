@@ -33,7 +33,7 @@ private:
 public:
     Drone(Vector3 startPos, float delay = 0.0f);
 
-    void Update(bool isSwarmActive, Vector3 groundOffset, float frameTime);
+    void Update(bool isSwarmActive, float frameTime);
 
     void TriggerTakeoff();
     void TriggerLanding();
