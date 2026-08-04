@@ -3,9 +3,7 @@
 Drone::Drone(Vector3 startPos, float delay) :
     position(startPos), targetPosition(startPos), homePosition(startPos),
     selected(false), state(SwarmState::GROUNDED), takeoffDelay(delay), initialDelay(delay),
- displayColor(BLACK){}
-
-
+    displayColor(WHITE) {}
 
 void Drone::Update(bool isSwarmActive, float frameTime) {
     // 1. Check for global state changes (F5 toggle)
@@ -14,7 +12,6 @@ void Drone::Update(bool isSwarmActive, float frameTime) {
     }
     else if (!isSwarmActive) {
         if (state == SwarmState::WAITING_TO_LIFT) {
-            // Never actually left the ground — just cancel the pending liftoff
             state = SwarmState::GROUNDED;
             takeoffDelay = initialDelay;
         }
@@ -31,7 +28,6 @@ void Drone::Update(bool isSwarmActive, float frameTime) {
             break;
 
         case SwarmState::LIFTING: {
-            // Move strictly up (+Y)
             float targetY = homePosition.y + LIFT_HEIGHT;
             position.y += LIFT_SPEED * frameTime;
 
@@ -42,14 +38,7 @@ void Drone::Update(bool isSwarmActive, float frameTime) {
             break;
         }
 
-        /*the drone will go to the targetPosition
-         *position is the current position
-         *targetPosition is the place to move
-         *direction is the difference, normalized, multiplied by speed and current time
-         *set position to targetPosition stabalize position
-         */
         case SwarmState::FLYING: {
-            // Constantly track target position so typing updates instantly
             Vector3 dir = Vector3Subtract(targetPosition, position);
             float dist = Vector3Length(dir);
 
@@ -57,7 +46,6 @@ void Drone::Update(bool isSwarmActive, float frameTime) {
                 dir = Vector3Normalize(dir);
                 position = Vector3Add(position, Vector3Scale(dir, FLIGHT_SPEED * frameTime));
 
-                // Prevent overshooting the target
                 if (Vector3Length(Vector3Subtract(targetPosition, position)) > dist) {
                     position = targetPosition;
                 }
@@ -66,7 +54,6 @@ void Drone::Update(bool isSwarmActive, float frameTime) {
         }
 
         case SwarmState::RETURNING: {
-            // Calculate coordinates strictly ABOVE the home pad
             Vector3 hoverTarget = {
                 homePosition.x,
                 homePosition.y + LIFT_HEIGHT,
@@ -77,7 +64,6 @@ void Drone::Update(bool isSwarmActive, float frameTime) {
             float dist = Vector3Length(dir);
 
             if (dist > 0.05f) {
-                // Fly at flight speed back to hover position
                 dir = Vector3Normalize(dir);
                 position = Vector3Add(position, Vector3Scale(dir, FLIGHT_SPEED * frameTime));
 
@@ -86,25 +72,46 @@ void Drone::Update(bool isSwarmActive, float frameTime) {
                 }
             } else {
                 position = hoverTarget;
-                state = SwarmState::LANDING; // Aligned above pad, safe to drop
+                state = SwarmState::LANDING;
             }
             break;
         }
 
         case SwarmState::LANDING: {
-            // Move strictly down (-Y)
             float groundY = homePosition.y;
             position.y -= LAND_SPEED * frameTime;
 
             if (position.y <= groundY) {
                 position.y = groundY;
                 state = SwarmState::GROUNDED;
-                takeoffDelay = initialDelay; // Reset stagger delay for the next F5 launch
+                takeoffDelay = initialDelay;
             }
             break;
         }
     }
+
+    // 3. Kinematic Tracking
+    if (frameTime > 0.0f) {
+        Vector3 newVelocity = Vector3{
+            (position.x - prevPosition.x) / frameTime,
+            (position.y - prevPosition.y) / frameTime,
+            (position.z - prevPosition.z) / frameTime
+        };
+
+        currentAcceleration = Vector3{
+            (newVelocity.x - currentVelocity.x) / frameTime,
+            (newVelocity.y - currentVelocity.y) / frameTime,
+            (newVelocity.z - currentVelocity.z) / frameTime
+        };
+
+        currentVelocity = newVelocity;
+        prevPosition = position;
+
+        currentSpeed = Vector3Length(currentVelocity);
+        currentAccelMag = Vector3Length(currentAcceleration);
+    }
 }
+
 Vector3 Drone::GetPosition() const { return position; }
 Vector3 Drone::GetTargetPosition() const { return targetPosition; }
 Vector3 Drone::GetHomePosition() const { return homePosition; }

@@ -6,13 +6,12 @@
 
 DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing) :
     totalDrones(1000), totalDroneRow(10), totalDroneColumn(10),
-    activeDroneLimit(0), activeDroneCount(0), isSwarmActive(true), // Start active
+    activeDroneLimit(0), activeDroneCount(0), isSwarmActive(true),
     lightSpread(.5f), droneColor(BLACK), droneDisplayColor(WHITE),
     spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(4),
     displayOffset({-26,20,-30}), displayRotation({40.0f * DEG2RAD, 0.0f, 0.0f}),
     activeUserTyping(0), guiDrones(250), guiLines(1), guiUsers(1), scrollX(-10.0f), scrollSpeed(15.0f)
 {
-    // Initialize 5 users so "Different user doesn't display" is fixed
     users.resize(5);
     users[0] = { GREEN, "READY U1" };
     users[1] = { RED, "READY U2" };
@@ -20,11 +19,7 @@ DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing) :
     users[3] = { YELLOW, "READY U4" };
     users[4] = { PURPLE, "READY U5" };
 
-    // Initialize normally
     rlImGuiSetup(true);
-
-    // Scale all fonts globally to 1.5x their original size
-    // This can be changed dynamically inside your game loop
     ImGui::GetIO().FontGlobalScale = 2.0f;
 }
 DroneSwarm::~DroneSwarm() {
@@ -33,24 +28,12 @@ DroneSwarm::~DroneSwarm() {
 void DroneSwarm::InitializeGraphics(Shader shader, float droneSpacing, float droneRadius, int slices) {
     spacing = droneSpacing;
     radius = droneRadius;
-
-    // Load texture
     droneTexture = LoadTexture("resources/drone1.png");
-
-    // Create mesh (GenMeshSphere provides the UV coordinates we need)
     droneMesh = GenMeshSphere(radius, slices, slices);
-
-    // Create material
-    droneMaterial = LoadMaterialDefault();  // default material
-    droneMaterial.shader = shader;  // default shader
-
-    // Bind the texture to the diffuse (albedo) map
-    // texture0 is default but is actually named albedoMap on lighting.fs
-    // base color in PBR (Physically Based Rendering), representing surface color without lighting or reflections.
+    droneMaterial = LoadMaterialDefault();
+    droneMaterial.shader = shader;
     droneMaterial.maps[MATERIAL_MAP_DIFFUSE].texture = droneTexture;
-    // Tint pass: WHITE = no darkening, texture shows at full brightness
     droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
-    // IMPORTANT: Raylib's lighting.fs uses 'albedoMap' to sample textures; albedoMap means base color
     droneMaterial.shader.locs[SHADER_LOC_MAP_DIFFUSE] =
         GetShaderLocation(droneMaterial.shader, "texture0");
 }
@@ -61,18 +44,15 @@ void DroneSwarm::CreateDrones(int rows, int cols) {
     totalDroneColumn = cols;
     totalDrones = rows * cols;
 
-    // Center the grid on the origin: shift by half the total extent
     float halfWidth  = (cols - 1) * spacing * 0.5f;
     float halfDepth  = (rows - 1) * spacing * 0.5f;
 
     for (int r = 0; r < rows; r++) {
         float rowDelay = r * 1;
-
         for (int c = 0; c < cols; c++) {
             float homeX = c * spacing - halfWidth;
             float homeY = 0.0f + radius;
             float homeZ = r * spacing - halfDepth;
-
             drones.emplace_back(Vector3{ homeX, homeY, homeZ }, rowDelay);
         }
     }
@@ -84,25 +64,23 @@ Matrix DroneSwarm::GetDisplayTransform() const {
     return MatrixMultiply(rot, trans);
 }
 
-// ================= Matrix Math & Targets =================
 void DroneSwarm::UpdateMatrixTargets(float dt) {
-    if (!isSwarmActive) return;
-
-    // We use scrollX as a timer to trigger discrete, character-by-character steps
     scrollX += scrollSpeed * dt;
-    int globalCharStep = (int)(scrollX * 0.15f); // Adjust 0.15f to change scroll speed
+    int globalCharStep = (int)(scrollX * 0.03f);
 
     Matrix transform = GetDisplayTransform();
-    int currentDroneIdx = 0; // Represents our available pool of drones
 
-    // 1. Group users dynamically onto the available lines
+    if (guiLines < 1) guiLines = 1;
+    int dronesPerLine = guiSlotsPerLine * 13;
+    guiDrones = dronesPerLine * guiLines;
+    if (guiDrones > totalDrones) guiDrones = totalDrones;
+
     std::vector<std::vector<std::pair<char, Color>>> physicalLines(guiLines);
     std::vector<bool> lineIsTyping(guiLines, false);
 
     for (int u = 0; u < guiUsers && u < users.size(); u++) {
-        int targetLine = u % guiLines; // Modulus groups users onto however many lines exist
+        int targetLine = u % guiLines;
 
-        // Add spacing between different users sharing the same line
         if (!physicalLines[targetLine].empty()) {
             for(int s = 0; s < 3; s++) physicalLines[targetLine].push_back({' ', WHITE});
         }
@@ -118,107 +96,143 @@ void DroneSwarm::UpdateMatrixTargets(float dt) {
         if (isLiveTyping) lineIsTyping[targetLine] = true;
     }
 
-    // 2. Iterate through each line and assign drones strictly to lit pixels
+    int currentDroneIdx = 0;
+
     for (int l = 0; l < guiLines; l++) {
-        if (physicalLines[l].empty()) continue;
+        int textLen = physicalLines[l].empty() ? 0 : physicalLines[l].size();
+        if (textLen == 0) continue;
 
-        int textLen = physicalLines[l].size();
+        float startY = (guiLines - 1 - l) * 9.0f * spacing;
+        int dronesAssignedToLine = 0;
 
-        // FIX: Safe modulo math to prevent negative indices when scrollX is negative
-        int startIdx = ((globalCharStep % textLen) + textLen) % textLen;
-
-        // If typing, override the marquee.
-        // Calculate approximately how many characters can fit on this line
-        // (assuming ~13 drones per char) and lock the view to the right side.
         if (lineIsTyping[l]) {
-            int dronesForThisLine = guiDrones / guiLines;
-            int maxVisibleChars = dronesForThisLine / 13;
-            if (maxVisibleChars < 1) maxVisibleChars = 1;
+            int estimatedChars = dronesPerLine / 13;
+            if (estimatedChars < 1) estimatedChars = 1;
 
-            startIdx = textLen - maxVisibleChars;
-            if (startIdx < 0) startIdx = 0;
-        }
+            float cursorX = estimatedChars * 6.0f * spacing;
 
-        float cursorX = 0.0f;
-        float startY = (guiLines - 1 - l) * 9.0f * spacing; // 9 units vertical spacing per line
+            for (int i = textLen - 1; i >= 0 && dronesAssignedToLine < dronesPerLine; i--) {
+                char c = physicalLines[l][i].first;
+                Color cColor = physicalLines[l][i].second;
+                int charW = charWidthMap.count(c) ? charWidthMap[c] : 4;
 
-        // 3. Map characters to drones until we run out of drones
-        for (int i = 0; i < textLen; i++) {
-            int cIdx = (startIdx + i) % textLen;
+                float charStartX = cursorX - (charW * spacing);
 
-            // If typing, don't wrap the text in a loop. Stop at the end of the string.
-            if (lineIsTyping[l] && (startIdx + i) >= textLen) break;
+                auto pixelsIt = charPixelMap.find(c);
+                if (pixelsIt != charPixelMap.end()) {
+                    for (const auto& pixel : pixelsIt->second) {
+                        if (pixel.droneOn) {
+                            if (dronesAssignedToLine < dronesPerLine && currentDroneIdx < drones.size() && currentDroneIdx < guiDrones) {
+                                float localX = charStartX + (pixel.colIndex * spacing);
+                                float localY = startY + ((7.0f - pixel.rowIndex) * spacing);
 
-            char c = physicalLines[l][cIdx].first;
-            Color cColor = physicalLines[l][cIdx].second;
-            int charW = charWidthMap.count(c) ? charWidthMap[c] : 4;
+                                Vector3 localPos = { localX, localY, 0.0f };
+                                Vector3 worldTarget = Vector3Transform(localPos, transform);
 
-            auto pixelsIt = charPixelMap.find(c);
-            if (pixelsIt != charPixelMap.end()) {
-                for (const auto& pixel : pixelsIt->second) {
+                                if (!isSwarmActive) worldTarget = drones[currentDroneIdx].GetHomePosition();
+                                drones[currentDroneIdx].SetTargetPosition(worldTarget);
 
-                    // ONLY assign a drone if the pixel is ON
-                    if (pixel.droneOn) {
+                                float dist = Vector3Distance(drones[currentDroneIdx].GetPosition(), worldTarget);
+                                drones[currentDroneIdx].exceedsLimits =
+                                    (drones[currentDroneIdx].currentSpeed > maxSpeedLimit ||
+                                     drones[currentDroneIdx].currentAccelMag > maxAccelLimit);
 
-                        // If we exhausted the drone slider limit, halt all generation
-                        if (currentDroneIdx >= guiDrones) goto POOL_EXHAUSTED;
+                                if (drones[currentDroneIdx].exceedsLimits) {
+                                    drones[currentDroneIdx].displayColor = RED;
+                                } else if (dist > 0.2f) {
+                                    drones[currentDroneIdx].displayColor = { 70, 70, 70, 255 };
+                                } else {
+                                    drones[currentDroneIdx].displayColor = cColor;
+                                }
 
-                        float localX = cursorX + (pixel.colIndex * spacing);
-                        float localY = startY + ((7 - pixel.rowIndex) * spacing);
-                        Vector3 localPos = { localX, localY, 0.0f };
-
-                        Vector3 worldTarget = Vector3Transform(localPos, transform);
-                        drones[currentDroneIdx].SetTargetPosition(worldTarget);
-
-                        // Prevent crossing-lines from blinking as drones scramble to new letters
-                        float dist = Vector3Distance(drones[currentDroneIdx].GetPosition(), worldTarget);
-                        if (dist > 1.5f) {
-                            drones[currentDroneIdx].displayColor = { 15, 15, 15, 255 }; // Dark during transit
-                        } else {
-                            drones[currentDroneIdx].displayColor = cColor; // Light up when slotted
+                                currentDroneIdx++;
+                                dronesAssignedToLine++;
+                            }
                         }
-
-                        currentDroneIdx++;
                     }
                 }
+                cursorX = charStartX - (1.0f * spacing);
             }
+        } else {
+            int startIdx = ((globalCharStep % textLen) + textLen) % textLen;
+            float cursorX = 0.0f;
+            int charOffset = 0;
 
-            cursorX += (charW + 1) * spacing; // Shift X cursor for the next character
+            while (dronesAssignedToLine < dronesPerLine && charOffset < textLen + 30) {
+                int cIdx = (startIdx + charOffset) % textLen;
+                char c = physicalLines[l][cIdx].first;
+                Color cColor = physicalLines[l][cIdx].second;
+                int charW = charWidthMap.count(c) ? charWidthMap[c] : 4;
+
+                auto pixelsIt = charPixelMap.find(c);
+                if (pixelsIt != charPixelMap.end()) {
+                    for (const auto& pixel : pixelsIt->second) {
+                        if (pixel.droneOn) {
+                            if (dronesAssignedToLine < dronesPerLine && currentDroneIdx < drones.size() && currentDroneIdx < guiDrones) {
+                                float localX = cursorX + (pixel.colIndex * spacing);
+                                float localY = startY + ((7.0f - pixel.rowIndex) * spacing);
+
+                                Vector3 localPos = { localX, localY, 0.0f };
+                                Vector3 worldTarget = Vector3Transform(localPos, transform);
+
+                                if (!isSwarmActive) worldTarget = drones[currentDroneIdx].GetHomePosition();
+                                drones[currentDroneIdx].SetTargetPosition(worldTarget);
+
+                                float dist = Vector3Distance(drones[currentDroneIdx].GetPosition(), worldTarget);
+                                drones[currentDroneIdx].exceedsLimits =
+                                    (drones[currentDroneIdx].currentSpeed > maxSpeedLimit ||
+                                     drones[currentDroneIdx].currentAccelMag > maxAccelLimit);
+
+                                if (drones[currentDroneIdx].exceedsLimits) {
+                                    drones[currentDroneIdx].displayColor = RED;
+                                } else if (dist > 0.2f) {
+                                    drones[currentDroneIdx].displayColor = { 70, 70, 70, 255 };
+                                } else {
+                                    drones[currentDroneIdx].displayColor = cColor;
+                                }
+
+                                currentDroneIdx++;
+                                dronesAssignedToLine++;
+                            }
+                        }
+                    }
+                }
+                cursorX += (charW + 1) * spacing;
+                charOffset++;
+            }
         }
     }
 
-POOL_EXHAUSTED:
-    // 4. Ground any leftover drones in the pool that aren't needed for lit pixels
     for (int i = currentDroneIdx; i < drones.size(); i++) {
         Vector3 home = drones[i].GetHomePosition();
         drones[i].SetTargetPosition({home.x, home.y, home.z});
-        drones[i].displayColor = { 15, 15, 15, 255 };
+
+        drones[i].exceedsLimits = (drones[i].currentSpeed > maxSpeedLimit || drones[i].currentAccelMag > maxAccelLimit);
+        if (drones[i].exceedsLimits) drones[i].displayColor = RED;
+        else drones[i].displayColor = { 70, 70, 70, 255 };
     }
 }
 
-// 3. CALL IT IN ANIMATE DRONES
 void DroneSwarm::AnimateDrones() {
     float frameTime = GetFrameTime();
-    UpdateMatrixTargets(frameTime); // <- Added here
+    UpdateMatrixTargets(frameTime);
     for (auto& drone : drones) {
         drone.Update(isSwarmActive, frameTime);
     }
 }
 
-// 4. REPLACE DrawDrones() TO SUPPORT PER-DRONE COLORS EFFICIENTLY
 void DroneSwarm::DrawDrones() {
-    // Group transforms by their packed color to minimize draw calls
     std::unordered_map<unsigned int, std::vector<Matrix>> colorBatches;
 
     for (int i = 0; i < drones.size(); i++) {
-        if (i >= guiDrones && isSwarmActive) continue; // Hide unused pool
+        if (i >= guiDrones && isSwarmActive) continue;
 
         Matrix scale = MatrixScale(lightSpread, lightSpread, lightSpread);
         Vector3 pos = drones[i].GetPosition();
         Matrix trans = MatrixTranslate(pos.x, pos.y, pos.z);
         Matrix finalTransform = MatrixMultiply(scale, trans);
 
-        Color c = isSwarmActive ? drones[i].displayColor : BLACK;
+        Color c = drones[i].displayColor;
         unsigned int colorKey = (c.r << 24) | (c.g << 16) | (c.b << 8) | c.a;
         colorBatches[colorKey].push_back(finalTransform);
     }
@@ -233,67 +247,95 @@ void DroneSwarm::DrawDrones() {
     }
 }
 
-// 5. IMPLEMENT IMGUI DRAWING
-void DroneSwarm::DrawGUI() {
-    ImGui::Begin("Dot-Matrix Settings");
+void DroneSwarm::DrawDemonstrationUI() {
+    ImGui::SetNextWindowSize(ImVec2(450, 700), ImGuiCond_FirstUseEver);
+    ImGui::Begin("Swarm Control Center");
 
-    if (ImGui::SliderInt("Total Drones", &guiDrones, 10, totalDrones)) { }
-    ImGui::SliderInt("Number of Lines", &guiLines, 1, 5);
-    ImGui::SliderInt("Number of Users", &guiUsers, 1, 5);
-
-    int calcWidth = guiDrones / (guiLines * 8);
-    if (calcWidth < 1) calcWidth = 1;
-    ImGui::Text("Calculated Grid Width: %d slots", calcWidth);
-
-    ImGui::Separator();
-
-    // NEW: Select which user receives keyboard input
-    ImGui::Text("Active Typing User:");
-    for (int i = 0; i < guiUsers; i++) {
-        if (i > 0) ImGui::SameLine();
-        ImGui::RadioButton(TextFormat("U%d", i + 1), &activeUserTyping, i);
+    if (ImGui::CollapsingHeader("Operation Controls", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::Button(isSwarmActive ? "LAND SWARM" : "LAUNCH SWARM", ImVec2(-1, 40))) {
+            isSwarmActive = !isSwarmActive;
+        }
+        ImGui::Text("Scroll Speed (m/s)");
+        ImGui::SliderFloat("##Scroll", &scrollSpeed, 0.0f, maxSpeedLimit);
     }
 
-    if (ImGui::Button("Clear Active User Text")) {
-        if (activeUserTyping < users.size()) {
-            users[activeUserTyping].message = "";
+    if (ImGui::CollapsingHeader("Formation Setup", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Text("Adjusting slots updates total drones.");
+
+        if (ImGui::SliderInt("Lines", &guiLines, 1, 5)) {
+            guiDrones = guiSlotsPerLine * 13 * guiLines;
+        }
+        if (ImGui::SliderInt("Character Slots/Line", &guiSlotsPerLine, 1, 50)) {
+            guiDrones = guiSlotsPerLine * 13 * guiLines;
+        }
+        if (ImGui::SliderInt("Total Drones", &guiDrones, 13, totalDrones)) {
+            guiSlotsPerLine = (guiDrones / guiLines) / 13;
+            if (guiSlotsPerLine < 1) guiSlotsPerLine = 1;
+        }
+        ImGui::TextColored(ImVec4(0.0f, 1.0f, 0.0f, 1.0f), "Current Active Drones: %d", guiDrones);
+    }
+
+    if (ImGui::CollapsingHeader("Kinematic Limits")) {
+        ImGui::Text("Physical constraints (1 unit = 1 meter)");
+        ImGui::SliderFloat("Max Speed (m/s)", &maxSpeedLimit, 5.0f, 50.0f);
+        ImGui::SliderFloat("Max Accel (m/s^2)", &maxAccelLimit, 10.0f, 100.0f);
+    }
+
+    if (ImGui::CollapsingHeader("Active Users", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Text("Active Typing User:");
+        for (int i = 0; i < guiUsers; i++) {
+            if (i > 0) ImGui::SameLine();
+            ImGui::RadioButton(TextFormat("U%d", i + 1), &activeUserTyping, i);
+        }
+
+        if (ImGui::Button("Clear Active User Text", ImVec2(-1, 0))) {
+            if (activeUserTyping < users.size()) {
+                users[activeUserTyping].message = "";
+            }
         }
     }
 
-    ImGui::Separator();
+    if (ImGui::CollapsingHeader("Live Telemetry")) {
+        ImGui::Text("Red text indicates safety limit exceeded.");
+        ImGui::BeginChild("TelemetryList", ImVec2(0, 300), true);
 
-    for (int i = 0; i < guiUsers; i++) {
-        ImGui::PushID(i);
-        ImGui::Text("User %d Color", i + 1);
+        if (ImGui::BeginTable("DroneData", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("ID");
+            ImGui::TableSetupColumn("Speed");
+            ImGui::TableSetupColumn("Accel");
+            ImGui::TableSetupColumn("Status");
+            ImGui::TableHeadersRow();
 
-        float color[3] = { users[i].color.r/255.0f, users[i].color.g/255.0f, users[i].color.b/255.0f };
-        if (ImGui::ColorEdit3("##color", color)) { // ## hides the label so it fits nicely
-            users[i].color.r = (unsigned char)(color[0] * 255.0f);
-            users[i].color.g = (unsigned char)(color[1] * 255.0f);
-            users[i].color.b = (unsigned char)(color[2] * 255.0f);
+            for (int i = 0; i < guiDrones && i < drones.size(); i++) {
+                ImGui::TableNextRow();
+                if (drones[i].exceedsLimits) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.2f, 0.2f, 1.0f));
+                }
+
+                ImGui::TableNextColumn(); ImGui::Text("#%d", i);
+                ImGui::TableNextColumn(); ImGui::Text("%.2f", drones[i].currentSpeed);
+                ImGui::TableNextColumn(); ImGui::Text("%.2f", drones[i].currentAccelMag);
+                ImGui::TableNextColumn(); ImGui::Text(drones[i].exceedsLimits ? "EXCEEDED" : "OK");
+
+                if (drones[i].exceedsLimits) ImGui::PopStyleColor();
+            }
+            ImGui::EndTable();
         }
-        ImGui::PopID();
+        ImGui::EndChild();
     }
-
-    ImGui::Separator();
-    ImGui::SliderFloat("Scroll Speed", &scrollSpeed, 0.0f, 40.0f);
-    if (ImGui::Button("Reset Scroll")) scrollX = -calcWidth;
-
     ImGui::End();
 }
-
 
 void DroneSwarm::DrawDisplayGrid() {
     if (!displayToggle) {
         Matrix transform = GetDisplayTransform();
-        gridHeight = 7 * displayMaxLines;    // displayMaxLines adjusts height aka no. of lines to display
+        gridHeight = 7 * displayMaxLines;
         gridWidth = displayMaxWidth;
         for (int i = 0; i < gridWidth + 1; i++) {
             Vector3 startLocal = { spacing * i, 0.0f, 0.0f };
             Vector3 endLocal = { spacing * i, spacing * gridHeight, 0.0f };
             DrawLine3D(Vector3Transform(startLocal, transform), Vector3Transform(endLocal, transform), GREEN);
         }
-
         for (int j = 0; j < gridHeight + 1; j++) {
             Vector3 startLocal = { 0.0f, spacing * j, 0.0f };
             Vector3 endLocal = { gridWidth * spacing, spacing * j, 0.0f };
@@ -317,69 +359,35 @@ bool DroneSwarm::HandlePicking(Ray ray) {
     return hitAnything;
 }
 
-// ================= Input Mutations =================
 bool DroneSwarm::IsSwarmActive() { return isSwarmActive; }
-
-void DroneSwarm::ToggleSwarmActive() {
-    isSwarmActive = !isSwarmActive;
-    // Target assignment is now handled continuously in AnimateDrones()
-}
-
-void DroneSwarm::ResetGround() {
-    scrollX = -10.0f; // Just reset the scroll position
-}
-
+void DroneSwarm::ToggleSwarmActive() { isSwarmActive = !isSwarmActive; }
+void DroneSwarm::ResetGround() { scrollX = -10.0f; }
 void DroneSwarm::ResetDisplay() {
     displayOffset = {-26,20,-30};
     displayRotation = {40 * DEG2RAD,0,0};
 }
-
-void DroneSwarm::RandomizeColor() {
-    // Obsolete: We handle colors per-user via ImGui now.
-}
-
-void DroneSwarm::AddDisplayOffset(Vector3 delta) {
-    displayOffset = Vector3Add(displayOffset, delta);
-}
-
-void DroneSwarm::AddDisplayRotation(Vector3 delta) {
-    displayRotation = Vector3Add(displayRotation, delta);
-}
-
-// These are now handled dynamically by the ImGui sliders,
-// so the keyboard shortcuts can just be empty or directly map to the gui variables.
+void DroneSwarm::RandomizeColor() { }
+void DroneSwarm::AddDisplayOffset(Vector3 delta) { displayOffset = Vector3Add(displayOffset, delta); }
+void DroneSwarm::AddDisplayRotation(Vector3 delta) { displayRotation = Vector3Add(displayRotation, delta); }
 void DroneSwarm::AdjustGridWidth(int delta) { }
 void DroneSwarm::AdjustGridLines(int delta) { }
 void DroneSwarm::AdjustDroneCount(int rowDelta) { }
-
 void DroneSwarm::AdjustLightSpread(float delta) {
     lightSpread += delta;
     if (lightSpread < 0.1f) lightSpread = 0.1f;
 }
-
-// ================= Live Typing Logic =================
-
-void DroneSwarm::ProcessTyping(int key) {
-    displayText += (char)toupper(key);
-}
-
+void DroneSwarm::ProcessTyping(int key) { displayText += (char)toupper(key); }
 void DroneSwarm::ProcessBackspace() {
-    if (!displayText.empty()) {
-        displayText.pop_back();
-    }
+    if (!displayText.empty()) displayText.pop_back();
 }
-
 void DroneSwarm::ProcessEnter() {
-    // Only save the most recently sent message, discard history
     if (!displayText.empty()) {
         if (activeUserTyping < users.size()) {
             users[activeUserTyping].message = displayText;
         }
-        displayText = ""; // Clear live buffer
+        displayText = "";
     }
 }
-
-// ================= Data Loading & Wrap Logic =================
 
 std::vector<std::string> DroneSwarm::ParseCSVLine(const std::string& line) {
     std::vector<std::string> result;
@@ -400,7 +408,7 @@ void DroneSwarm::LoadFontData(const std::string& filepath) {
     if (!file.is_open()) return;
 
     std::string line;
-    std::getline(file, line); // header
+    std::getline(file, line);
 
     while (std::getline(file, line)) {
         auto tokens = ParseCSVLine(line);
@@ -431,27 +439,21 @@ void DroneSwarm::LoadFontData(const std::string& filepath) {
 
 std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
     std::vector<std::string> wrappedLines;
-    const int kSpaceWidth = 4;  // a default width if unfamiliar character appears
+    const int kSpaceWidth = 4;
 
     auto wrapString = [&](const std::string& str) {
-        // FIX: If the string is completely empty, force a blank line.
-        // This ensures pressing 'Enter' visually creates a new line.
         if (str.empty()) {
-            wrappedLines.push_back(""); // if input string is empty then make an emptyline
+            wrappedLines.push_back("");
             return;
         }
+        std::stringstream ss(str);
+        std::string word;
+        std::string currentLine = "";
+        int currentLineWidth = 0;
 
-        std::stringstream ss(str);  // read the input string
-        std::string word;   // a single word
-        std::string currentLine = "";   // current line default empty
-        int currentLineWidth = 0;   // width of line default empty
-        // inputs the whole string to stringstream ss
         while (ss >> word) {
-            int wordWidth = 0;  // current word width default 0
-
+            int wordWidth = 0;
             for (char c : word) wordWidth += charWidthMap.count(c) ? charWidthMap[c] : kSpaceWidth;
-
-            // Rule 3: Word is longer than the entire grid. Force split.
             if (wordWidth > displayMaxWidth) {
                 for (char c : word) {
                     int charW = charWidthMap.count(c) ? charWidthMap[c] : kSpaceWidth;
@@ -468,14 +470,11 @@ std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
                 currentLineWidth += kSpaceWidth;
                 continue;
             }
-
-            // Rule 2: Word fits on a blank line, but not the current line. Next line.
             if (currentLineWidth + wordWidth > displayMaxWidth && !currentLine.empty()) {
                 wrappedLines.push_back(currentLine);
                 currentLine = word + " ";
                 currentLineWidth = wordWidth + kSpaceWidth;
             } else {
-                // Rule 1: Word fits on current line.
                 currentLine += word + " ";
                 currentLineWidth += wordWidth + kSpaceWidth;
             }
@@ -483,46 +482,23 @@ std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
         if (!currentLine.empty()) wrappedLines.push_back(currentLine);
     };
 
-    // Safely apply scroll offset to history
     int startIdx = std::max(0, (int)rawTextHistory.size() - displayMaxLines - scrollIndex);
     int endIdx = std::max(0, (int)rawTextHistory.size() - scrollIndex);
-
-    for (int i = startIdx; i < endIdx; i++) {
-        wrapString(rawTextHistory[i]);
-    }
-
-    // FIX: Always reserve a dedicated line for the live typing buffer, even if empty
+    for (int i = startIdx; i < endIdx; i++) wrapString(rawTextHistory[i]);
     wrapString(displayText);
-
-    // Trim excess lines from the top to ensure it fits the strict canvas
-    while (wrappedLines.size() > displayMaxLines) {
-        wrappedLines.erase(wrappedLines.begin());
-    }
-
+    while (wrappedLines.size() > displayMaxLines) wrappedLines.erase(wrappedLines.begin());
     return wrappedLines;
 }
 
 void DroneSwarm::ScrollUp() {
     if (rawTextHistory.empty()) return;
-
     scrollIndex++;
-
-    // Cap the scroll index so the oldest message never leaves the screen
     int maxScroll = (int)rawTextHistory.size() - 1;
-    if (scrollIndex > maxScroll) {
-        scrollIndex = maxScroll;
-    }
+    if (scrollIndex > maxScroll) scrollIndex = maxScroll;
 }
-
 void DroneSwarm::ScrollDown() {
     scrollIndex--;
     if (scrollIndex < 0) scrollIndex = 0;
 }
-
-void DroneSwarm::AdjustDisplayWidth(int amount) {
-    // Obsolete: Width is now handled dynamically by ImGui (guiDrones / 13 * 5)
-}
-
-void DroneSwarm::AdjustDisplayLines(int amount) {
-    // Obsolete: Lines are now handled by ImGui (guiLines)
-}
+void DroneSwarm::AdjustDisplayWidth(int amount) {}
+void DroneSwarm::AdjustDisplayLines(int amount) {}

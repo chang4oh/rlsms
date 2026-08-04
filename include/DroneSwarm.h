@@ -27,6 +27,10 @@ private:
     float scrollX = 0.0f;
     float scrollSpeed = 15.0f;
 
+    // Kinematic Limits
+    int guiSlotsPerLine = 10;
+    float maxSpeedLimit = 15.0f;
+    float maxAccelLimit = 30.0f;
 
     std::vector<Drone> drones;
     int gridGroundSize;   // width and length of grid
@@ -66,8 +70,8 @@ private:
     Texture2D droneTexture;
     Material droneMaterial;
 
-    int displayMaxLines = gridHeight;    // Replaces the hardcoded 5
-    int displayMaxWidth = gridWidth;   // Replaces the hardcoded 80
+    int displayMaxLines = gridHeight;
+    int displayMaxWidth = gridWidth;
     int scrollIndex = 0;
 
     std::vector<std::string> ParseCSVLine(const std::string& line);
@@ -82,19 +86,19 @@ public:
     ~DroneSwarm();
 
     // imgui
-    void DrawGUI();
+    void DrawDemonstrationUI();
     void UpdateMatrixTargets(float dt);
 
     void InitializeGraphics(Shader shader, float droneSpacing, float droneRadius, int slices);
     void LoadFontData(const std::string& filepath);
 
-    bool IsSwarmActive();   // to check beginning of the program before write
+    bool IsSwarmActive();
 
     void CreateDrones(int totalCol, int totalRow);
     void AnimateDrones();
     void DrawDrones();
     void DrawDisplayGrid();
-    bool HandlePicking(Ray ray); // Returns true if a drone was picked
+    bool HandlePicking(Ray ray);
 
     // Input Handling / Mutations
     void ScrollUp();

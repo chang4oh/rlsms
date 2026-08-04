@@ -58,7 +58,7 @@ private:
     void Update();  // key press or any update
     void Draw();    // draw shapes
     void Shutdown();    // deinitialize
-    void HUD(); // displays data to screen
+    void DrawDemonstrationUI(); // displays data to screen
 
 public:
     Runner();
