@@ -2,7 +2,8 @@
 
 Drone::Drone(Vector3 startPos, float delay) :
     position(startPos), targetPosition(startPos), homePosition(startPos),
-    selected(false), state(SwarmState::GROUNDED), takeoffDelay(delay), initialDelay(delay) {}
+    selected(false), state(SwarmState::GROUNDED), takeoffDelay(delay), initialDelay(delay),
+ displayColor(BLACK){}
 
 
 

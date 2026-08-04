@@ -4,7 +4,13 @@
 #include <unordered_map>
 #include "raylib.h"
 #include "Drone.h"
+#include "imgui.h"
+#include "rlImGui.h"
 
+struct UserData {
+    Color color;
+    std::string message;
+};
 struct FontPixel {
     char character;
     int rowIndex;
@@ -14,6 +20,14 @@ struct FontPixel {
 
 class DroneSwarm {
 private:
+    std::vector<UserData> users;
+    int guiDrones = 250;
+    int guiLines = 1;
+    int guiUsers = 1;
+    float scrollX = 0.0f;
+    float scrollSpeed = 15.0f;
+
+
     std::vector<Drone> drones;
     int gridGroundSize;   // width and length of grid
     float gridSpacing;
@@ -58,10 +72,16 @@ private:
 
     std::vector<std::string> ParseCSVLine(const std::string& line);
     std::vector<std::string> GetWrappedDisplayLines();
+    int activeUserTyping = 0;
 
 public:
+
     DroneSwarm(int gridGroundSize, float gridSpacing);
     ~DroneSwarm();
+
+    // imgui
+    void DrawGUI();
+    void UpdateMatrixTargets(float dt);
 
     void InitializeGraphics(Shader shader, float droneSpacing, float droneRadius, int slices);
     void LoadFontData(const std::string& filepath);
@@ -69,7 +89,6 @@ public:
     bool IsSwarmActive();   // to check beginning of the program before write
 
     void CreateDrones(int totalCol, int totalRow);
-    void AssignDroneTargets();
     void AnimateDrones();
     void DrawDrones();
     void DrawDisplayGrid();

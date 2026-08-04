@@ -31,6 +31,8 @@ private:
     const float LIFT_HEIGHT = 5.0f;
 
 public:
+    Color displayColor;
+
     Drone(Vector3 startPos, float delay = 0.0f);
 
     void Update(bool isSwarmActive, float frameTime);
