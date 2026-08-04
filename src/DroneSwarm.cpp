@@ -4,26 +4,29 @@
 #include <sstream>
 #include <iostream>
 
-DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
-    totalDrones(100), totalDroneRow(10), totalDroneColumn(10),
-    activeDroneLimit(0), activeDroneCount(0), isSwarmActive(false),
-    lightSpread(.5f),
-    droneColor(BLACK), droneDisplayColor(WHITE),
+DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing) :
+    totalDrones(1000), totalDroneRow(10), totalDroneColumn(10),
+    activeDroneLimit(0), activeDroneCount(0), isSwarmActive(true), // Start active
+    lightSpread(.5f), droneColor(BLACK), droneDisplayColor(WHITE),
     spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(4),
-    displayOffset({-26,20,-30}),
-    displayRotation({40.0f * DEG2RAD, 0.0f, 0.0f}) {
-    users.push_back({ GREEN, "HELLO WORLD" });
-    users.push_back({ RED, "" });
-    users.push_back({ BLUE, "" });
-    users.push_back({ YELLOW, "" });
-    users.push_back({ PURPLE, "" });
+    displayOffset({-26,20,-30}), displayRotation({40.0f * DEG2RAD, 0.0f, 0.0f}),
+    activeUserTyping(0), guiDrones(250), guiLines(1), guiUsers(1), scrollX(-10.0f), scrollSpeed(15.0f)
+{
+    // Initialize 5 users so "Different user doesn't display" is fixed
+    users.resize(5);
+    users[0] = { GREEN, "READY U1" };
+    users[1] = { RED, "READY U2" };
+    users[2] = { BLUE, "READY U3" };
+    users[3] = { YELLOW, "READY U4" };
+    users[4] = { PURPLE, "READY U5" };
+    
     // Initialize normally
     rlImGuiSetup(true);
 
     // Scale all fonts globally to 1.5x their original size
     // This can be changed dynamically inside your game loop
-    ImGui::GetIO().FontGlobalScale = 2.0f; }
-
+    ImGui::GetIO().FontGlobalScale = 2.0f;
+}
 DroneSwarm::~DroneSwarm() {
 }
 
@@ -81,37 +84,37 @@ Matrix DroneSwarm::GetDisplayTransform() const {
     return MatrixMultiply(rot, trans);
 }
 
-// 2. REPLACE AssignDroneTargets() WITH THIS CONTINUOUS UPDATE FUNCTION
+// ================= Matrix Math & Targets =================
+
 void DroneSwarm::UpdateMatrixTargets(float dt) {
     if (!isSwarmActive) return;
 
     scrollX += scrollSpeed * dt;
 
-    int totalRows = guiLines * 8;
+    // FIX: Remove padding below the last line
+    int totalRows = (guiLines * 8) - 1;
     int calcWidth = guiDrones / totalRows;
     if (calcWidth < 1) calcWidth = 1;
 
-    // --- FIX 2: Marquee Auto-Wrap ---
-    // Find the longest message on the board
+    // Helper to calculate pixel width of a string
+    auto getTextWidth = [&](const std::string& str) {
+        int w = 0;
+        for (char c : str) w += charWidthMap.count(c) ? charWidthMap[c] : 4;
+        return w;
+    };
+
+    // Auto-Wrap Marquee logic
     int maxTextWidth = 0;
     for (int u = 0; u < guiUsers && u < users.size(); u++) {
-        int currentWidth = 0;
-        for (char c : users[u].message) {
-            currentWidth += charWidthMap.count(c) ? charWidthMap[c] : 4;
-        }
-        if (currentWidth > maxTextWidth) maxTextWidth = currentWidth;
+        int w = getTextWidth(users[u].message);
+        if (w > maxTextWidth) maxTextWidth = w;
     }
-
-    // If the text has scrolled completely off the left side of the board,
-    // reset it to the right side so it loops!
-    if (scrollX > maxTextWidth + 5) {
-        scrollX = -calcWidth;
-    }
-    // --------------------------------
+    if (scrollX > maxTextWidth + 5) scrollX = -calcWidth;
 
     Matrix transform = GetDisplayTransform();
 
     for (int i = 0; i < drones.size(); i++) {
+        // Ground unused drones
         if (i >= guiDrones) {
             Vector3 home = drones[i].GetHomePosition();
             drones[i].SetTargetPosition({home.x, home.y, home.z});
@@ -122,6 +125,7 @@ void DroneSwarm::UpdateMatrixTargets(float dt) {
         int row = i / calcWidth;
         int col = i % calcWidth;
 
+        // Ground leftover drones that don't make a complete row
         if (row >= totalRows) {
             Vector3 home = drones[i].GetHomePosition();
             drones[i].SetTargetPosition({home.x, home.y, home.z});
@@ -132,12 +136,24 @@ void DroneSwarm::UpdateMatrixTargets(float dt) {
         int lineIdx = row / 8;
         int pixelRow = row % 8;
 
-        Color targetColor = { 25, 25, 25, 255 };
+        Color targetColor = { 25, 25, 25, 255 }; // Unlit physical board color
         float zOffset = 0.0f;
 
+        // Ensure we are on a valid text line (pixelRow < 7 skips the spacing row)
         if (lineIdx < guiUsers && lineIdx < users.size() && pixelRow < 7) {
-            std::string text = users[lineIdx].message;
-            int absolutePixelX = col + (int)scrollX;
+
+            // FIX: Prioritize live typing buffer over sent message
+            bool isLiveTyping = (lineIdx == activeUserTyping && !displayText.empty());
+            std::string text = isLiveTyping ? displayText : users[lineIdx].message;
+
+            // FIX: If typing, pin to the right side (Right-to-Left appearance)
+            float localScrollX = scrollX;
+            if (isLiveTyping) {
+                int textW = getTextWidth(text);
+                localScrollX = textW - calcWidth; // Forces right-alignment
+            }
+
+            int absolutePixelX = col + (int)localScrollX;
 
             int cursorX = 0;
             for (char c : text) {
@@ -163,22 +179,16 @@ void DroneSwarm::UpdateMatrixTargets(float dt) {
         }
 
         float localX = col * spacing;
-        float localY = (totalRows - row) * spacing;
+        float localY = (totalRows - 1 - row) * spacing;
         Vector3 localPos = { localX, localY, zOffset };
 
         Vector3 worldTarget = Vector3Transform(localPos, transform);
         drones[i].SetTargetPosition(worldTarget);
 
-        // --- FIX 1: Prevent Liftoff Blinking ---
-        // If the drone is more than 1 unit away from its target slot in the sky,
-        // force it to stay dark. It will only light up when it clicks into place.
+        // Prevent blinking on liftoff
         float dist = Vector3Distance(drones[i].GetPosition(), worldTarget);
-        if (dist > 1.0f) {
-            drones[i].displayColor = { 15, 15, 15, 255 };
-        } else {
-            drones[i].displayColor = targetColor;
-        }
-        // ---------------------------------------
+        if (dist > 1.0f) drones[i].displayColor = { 15, 15, 15, 255 };
+        else drones[i].displayColor = targetColor;
     }
 }
 
@@ -343,38 +353,25 @@ void DroneSwarm::AdjustLightSpread(float delta) {
     if (lightSpread < 0.1f) lightSpread = 0.1f;
 }
 
-// 6. UPDATE TYPING FUNCTIONS TO FEED USER 0's MESSAGE
-// This concatenates the raw text history seamlessly, fixing the old scrolling bug
+// ================= Live Typing Logic =================
+
 void DroneSwarm::ProcessTyping(int key) {
-    if (activeUserTyping < users.size()) {
-        users[activeUserTyping].message += (char)toupper(key);
-
-        // Auto-scroll to the end of the text so you can see what you are typing
-        int w = 0;
-        for (char c : users[activeUserTyping].message) {
-            w += charWidthMap.count(c) ? charWidthMap[c] : 4;
-        }
-
-        int totalRows = guiLines * 8;
-        int calcWidth = guiDrones / totalRows;
-        if (calcWidth < 1) calcWidth = 1;
-
-        if (w > calcWidth) {
-            scrollX = w - calcWidth + 5; // Snap the view to the end of your word
-        }
-    }
+    displayText += (char)toupper(key);
 }
 
 void DroneSwarm::ProcessBackspace() {
-    if (activeUserTyping < users.size() && !users[activeUserTyping].message.empty()) {
-        users[activeUserTyping].message.pop_back();
+    if (!displayText.empty()) {
+        displayText.pop_back();
     }
 }
 
 void DroneSwarm::ProcessEnter() {
-    if (activeUserTyping < users.size()) {
-        // Instead of clearing the line, let's just add a visible space separator
-        users[activeUserTyping].message += "   ";
+    // Only save the most recently sent message, discard history
+    if (!displayText.empty()) {
+        if (activeUserTyping < users.size()) {
+            users[activeUserTyping].message = displayText;
+        }
+        displayText = ""; // Clear live buffer
     }
 }
 

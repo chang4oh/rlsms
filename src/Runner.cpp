@@ -328,8 +328,12 @@ void Runner::HUD()
     DrawText(modeText, (GetScreenWidth() - MeasureText(modeText, FONT_NORMAL)) / 2,
         (int)(GetScreenHeight() * 0.5f + FONT_NORMAL), FONT_NORMAL, GREEN);
 
-    const char* displayTextStr = TextFormat("Display : %s", swarm.GetDisplayText().c_str());
-    DrawText(displayTextStr, (GetScreenWidth() - MeasureText(displayTextStr, FONT_NORMAL)) / 2,
+    // Display the live typing buffer at the bottom of the screen
+    std::string typingText = swarm.GetLiveTypingText();
+    int activeUser = swarm.GetActiveUserIndex() + 1;
+
+    std::string prompt = TextFormat("USER %d TYPING: %s_", activeUser, typingText.c_str());
+    DrawText(prompt.c_str(), (GetScreenWidth() - MeasureText(prompt.c_str(), FONT_NORMAL)) / 2,
         (int)(GetScreenHeight() * 0.5f), FONT_NORMAL, GREEN);
 
     // if (boxSelected) {
