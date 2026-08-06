@@ -23,7 +23,7 @@ private:
 
     SwarmState state;
     float takeoffDelay; // Staggered timer
-    float initialDelay; // Remember the stagger for future liftoffs
+    float initialDelay;      // Remember the stagger for future liftoffs
 
     const float LIFT_SPEED = 5.0f;
     const float FLIGHT_SPEED = 8.0f;
@@ -32,15 +32,6 @@ private:
 
 public:
     Color displayColor;
-
-    // --- KINEMATIC TRACKING VARIABLES ---
-    Vector3 prevPosition = {0, 0, 0};
-    Vector3 currentVelocity = {0, 0, 0};
-    Vector3 currentAcceleration = {0, 0, 0};
-    float currentSpeed = 0.0f;
-    float currentAccelMag = 0.0f;
-    bool exceedsLimits = false;
-    // ------------------------------------
 
     Drone(Vector3 startPos, float delay = 0.0f);
 
