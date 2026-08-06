@@ -2,7 +2,6 @@
 #define RLIGHTS_IMPLEMENTATION
 #include "rlgl.h"
 #include "rlights.h"
-#include "rlImGui.h"
 
 Runner::Runner() : swarm(gridGroundSize, gridSpacing), timerLoc(),
                    lightPosition({35 * 1.5f / 2.0f, 100.0f, 35 * 1.5f / 2.0f}), // gridSize * spacing / 2
@@ -24,9 +23,6 @@ void Runner::Initialize() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "SMS");
     SetTargetFPS(60);
-
-    // Add ImGui setup after InitWindow
-    rlImGuiSetup(true);
 
     // skybox
     starCube = GenMeshCube(1.0f, 1.0f, 1.0f);
@@ -90,10 +86,8 @@ void Runner::Initialize() {
     int slices = 24; float droneRadius = 0.25f;
     swarm.InitializeGraphics(shader, gridSpacing, droneRadius, slices);
     swarm.LoadFontData("drone_font_clean.csv");
-
-    // Create a large pool of drones to pull from instead of a small rigid square
-    swarm.CreateDrones(20, 20);
-
+    swarm.CreateDrones(10, 10);
+    swarm.AssignDroneTargets();
 }
 
 void Runner::Update() {
@@ -153,8 +147,7 @@ void Runner::Update() {
     if (IsKeyPressed(KEY_PAGE_DOWN)) {
         swarm.ScrollDown();
     }
-    if (toggleWrite) {
-
+    if (toggleWrite && swarm.isSwarmActive) {
         int key = GetCharPressed();
         while (key > 0) {
             if ((key >= 32) && (key <= 125)) swarm.ProcessTyping(key);
@@ -223,11 +216,11 @@ void Runner::Update() {
 void Runner::Draw() {
     // ---- PASS 1: render ONLY drone
     BeginTextureMode(glowTarget);
-    ClearBackground(BLACK);
-    BeginMode3D(camera.GetCamera());
-    DrawModel(moonModel, lightPosition, 1, WHITE);
-    swarm.DrawDrones();
-    EndMode3D();
+        ClearBackground(BLACK);
+        BeginMode3D(camera.GetCamera());
+            DrawModel(moonModel, lightPosition, 1, WHITE);
+            swarm.DrawDrones();
+        EndMode3D();
     EndTextureMode();
 
     // ---- PASS 2: normal scene, drawn directly to the screen ----
@@ -235,8 +228,7 @@ void Runner::Draw() {
     BeginMode3D(camera.GetCamera());
     DrawModel(groundModel, {}, 1, WHITE);
     DrawModel(moonModel, lightPosition, 1, WHITE);
-
-    // swarm.DrawDisplayGrid(); // Hiding this as the physical dark drones now act as the grid
+    swarm.DrawDisplayGrid();
     swarm.DrawDrones();
 
     rlDisableBackfaceCulling();
@@ -256,13 +248,7 @@ void Runner::Draw() {
     EndShaderMode();
     EndBlendMode();
 
-    // ---- PASS 4: UI and HUD ----
-    HUD(); // Keep your existing HUD drawing first
-
-    // Render the new ImGui Dot-Matrix controls
-    rlImGuiBegin();
-        swarm.DrawGUI();
-    rlImGuiEnd();
+    HUD();
 }
 
 void Runner::HUD()
@@ -324,7 +310,7 @@ void Runner::HUD()
     (int)(GetScreenHeight() * 0.5f + FONT_NORMAL + FONT_NORMAL), FONT_NORMAL, RED);
     }
 
-    const char* modeText = TextFormat("Mode : %s", toggleWrite? "Write" : "No Write");
+    const char* modeText = TextFormat("Mode : %s", toggleWrite && swarm.isSwarmActive ? "Write" : "No Write");
     DrawText(modeText, (GetScreenWidth() - MeasureText(modeText, FONT_NORMAL)) / 2,
         (int)(GetScreenHeight() * 0.5f + FONT_NORMAL), FONT_NORMAL, GREEN);
 
@@ -344,6 +330,5 @@ void Runner::Shutdown() {
     UnloadModel(starSkybox);
     UnloadRenderTexture(sceneTarget);
     UnloadShader(bloomShader);
-    rlImGuiShutdown();
     CloseWindow();
 }

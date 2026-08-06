@@ -17,12 +17,6 @@ private:
     Shader bloomShader;
     int bloomSizeLoc;
 
-    //imgui
-    int totalDroneLimit;
-    int numLines;
-    int numUsers;
-
-
     int planeMultiplier = 10;
     int gridGroundSize = 35 * planeMultiplier;   // width and length of grid
     float gridSpacing = 1.5f;   // important! have it above swarm, so it actually initializes for object
