@@ -75,8 +75,6 @@ private:
     int activeUserTyping = 0;
 
 public:
-    std::string GetLiveTypingText() const { return displayText; }
-    int GetActiveUserIndex() const { return activeUserTyping; }
 
     DroneSwarm(int gridGroundSize, float gridSpacing);
     ~DroneSwarm();
