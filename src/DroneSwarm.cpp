@@ -4,12 +4,18 @@
 #include <sstream>
 #include <iostream>
 
+// Extra vertical gap (in units of `spacing`) inserted between two stacked
+// display lines. Every line gets this gap above it EXCEPT the bottom-most
+// ("last") line in the wrapped-lines list, which sits flush with no line
+// below it to separate from.
+static constexpr float kLineGapSpacing = 2.0f;
+
 DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
     totalDrones(100), totalDroneRow(10), totalDroneColumn(10),
     activeDroneLimit(0), activeDroneCount(0), isSwarmActive(false),
     lightSpread(.5f),
-    droneColor(BLACK), droneDisplayColor(WHITE),
-    spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(4),
+    droneColor(DARKGRAY), droneDisplayColor(WHITE),
+    spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(3),
     displayOffset({-26,20,-30}),
     displayRotation({40.0f * DEG2RAD, 0.0f, 0.0f})
 {}
@@ -93,7 +99,10 @@ void DroneSwarm::AssignDroneTargets() {
         std::string textStr = displayLines[i];
         int currentColumnOffset = 0;
         int rowFromBottom = (int)displayLines.size() - 1 - i;
-        float localY = rowFromBottom * (7 * spacing);
+        // Base per-line height, plus one kLineGapSpacing gap for every line
+        // below this one. The bottom/last line has rowFromBottom == 0, so it
+        // naturally gets no added gap.
+        float localY = rowFromBottom * (7 * spacing) + rowFromBottom * (kLineGapSpacing * spacing);
 
         for (char c : textStr) {
             auto pixelsIt = charPixelMap.find(c);
@@ -235,7 +244,12 @@ void DroneSwarm::DrawDrones() {
 void DroneSwarm::DrawDisplayGrid() {
     if (!displayToggle) {
         Matrix transform = GetDisplayTransform();
-        gridHeight = 7 * displayMaxLines;    // displayMaxLines adjusts height aka no. of lines to display
+        // displayMaxLines adjusts height aka no. of lines to display.
+        // Every line except the last (bottom-most) one carries an extra
+        // kLineGapSpacing gap above it, so there are (displayMaxLines - 1)
+        // gaps total to add on top of the base per-line height.
+        int lineGaps = (displayMaxLines > 0) ? (displayMaxLines - 1) : 0;
+        gridHeight = (int)(7 * displayMaxLines + kLineGapSpacing * lineGaps);
         gridWidth = displayMaxWidth;
         for (int i = 0; i < gridWidth + 1; i++) {
             Vector3 startLocal = { spacing * i, 0.0f, 0.0f };
