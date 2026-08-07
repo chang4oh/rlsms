@@ -107,7 +107,7 @@ void Runner::Update() {
     camera.Update();
     float cameraPos[3] = { camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z };
     SetShaderValue(shader, shader.locs[SHADER_LOC_VECTOR_VIEW], cameraPos, SHADER_UNIFORM_VEC3);
-    
+
     light.position = lightPosition;
     UpdateLightValues(shader, light);
 
@@ -168,7 +168,7 @@ void Runner::Update() {
         if (IsKeyDown(KEY_LEFT))  swarm.AddDisplayOffset({-dt, 0, 0});
         if (IsKeyDown(KEY_Y))     swarm.AddDisplayOffset({0, 0, dt});
         if (IsKeyDown(KEY_H))     swarm.AddDisplayOffset({0, 0, -dt});
-        
+
         float rt = 1.0f * GetFrameTime();
         if (IsKeyDown(KEY_R)) swarm.AddDisplayRotation({rt, 0, 0});
         if (IsKeyDown(KEY_F)) swarm.AddDisplayRotation({-rt, 0, 0});
@@ -286,6 +286,16 @@ void Runner::HUD()
     DrawText(TextFormat("Drone Count : %d", swarm.GetTotalDrones()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Grid        : %d Rows x %d Columns", swarm.GetGridRows(), swarm.GetGridCols()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Canvas Limit: %d Lines | %d Max Width", swarm.GetDisplayMaxLines(), swarm.GetDisplayMaxWidth()), x, y, FONT_NORMAL, GREEN); y += line;
+
+    // Proximity safety check (Skybrush-style real-time proximity warning)
+    if (swarm.GetMinPairwiseDistance() < 0.0f) {
+        DrawText("Proximity   : n/a (swarm grounded)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    } else if (swarm.HasProximityViolations()) {
+        DrawText(TextFormat("Proximity   : %d VIOLATION(S)! closest %.2fm", swarm.GetProximityViolationCount(), swarm.GetMinPairwiseDistance()),
+            x, y, FONT_NORMAL, RED); y += line;
+    } else {
+        DrawText(TextFormat("Proximity   : OK, closest %.2fm", swarm.GetMinPairwiseDistance()), x, y, FONT_NORMAL, GREEN); y += line;
+    }
 
     // Camera Data
     DrawText(TextFormat("Camera Position : X %.2f  Y %.2f  Z %.2f", camera.GetCamera().position.x, camera.GetCamera().position.y, camera.GetCamera().position.z),

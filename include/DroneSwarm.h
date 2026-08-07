@@ -12,6 +12,14 @@ struct FontPixel {
     bool droneOn;
 };
 
+// One pair of drones found closer together than the safety threshold during
+// a ValidateSwarm() pass.
+struct ProximityViolation {
+    int droneA;
+    int droneB;
+    float distance;
+};
+
 class DroneSwarm {
 private:
     std::vector<Drone> drones;
@@ -39,6 +47,11 @@ private:
 
     Vector3 displayOffset;
     Vector3 displayRotation;
+
+    // Safety / Validation (Skybrush-style real-time proximity check)
+    float proximitySafetyFactor;   // safety distance = spacing * proximitySafetyFactor
+    float minPairwiseDistance;     // closest pair found on the last ValidateSwarm() pass, -1 if unchecked
+    std::vector<ProximityViolation> proximityViolations;
 
     // Font & Text
     std::vector<FontPixel> fontData;
@@ -71,6 +84,7 @@ public:
     void CreateDrones(int totalCol, int totalRow);
     void AssignDroneTargets();
     void AnimateDrones();
+    void ValidateSwarm(); // Skybrush-style real-time proximity check, run every frame from AnimateDrones()
     void DrawDrones();
     void DrawDisplayGrid();
     bool HandlePicking(Ray ray); // Returns true if a drone was picked
@@ -85,7 +99,7 @@ public:
     void ResetGround();
     void ResetDisplay();
     void RandomizeColor();
-    
+
     void AddDisplayOffset(Vector3 delta);
     void AddDisplayRotation(Vector3 delta);
     void AdjustGridWidth(int delta);
@@ -111,4 +125,9 @@ public:
     Vector3 GetDisplayRotation() const { return displayRotation; }
     int GetDisplayMaxLines() const { return displayMaxLines; }
     int GetDisplayMaxWidth() const { return displayMaxWidth; }
+
+    // Getters for the proximity safety check
+    bool HasProximityViolations() const { return !proximityViolations.empty(); }
+    int GetProximityViolationCount() const { return (int)proximityViolations.size(); }
+    float GetMinPairwiseDistance() const { return minPairwiseDistance; }
 };

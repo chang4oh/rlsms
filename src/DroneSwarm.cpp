@@ -17,7 +17,8 @@ DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
     droneColor(DARKGRAY), droneDisplayColor(WHITE),
     spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(3),
     displayOffset({-26,20,-30}),
-    displayRotation({40.0f * DEG2RAD, 0.0f, 0.0f})
+    displayRotation({40.0f * DEG2RAD, 0.0f, 0.0f}),
+    proximitySafetyFactor(0.5f), minPairwiseDistance(-1.0f)
 {}
 
 DroneSwarm::~DroneSwarm() {
@@ -174,6 +175,42 @@ void DroneSwarm::AnimateDrones() {
     for (auto& drone : drones) {
         drone.Update(isSwarmActive, frameTime);
 
+    }
+    ValidateSwarm();
+}
+
+// Skybrush-style real-time proximity check: scans every pair of drones that
+// are actually part of the airborne display formation and flags any pair
+// closer together than the safety threshold. Ground/holding drones are
+// deliberately packed close (like a takeoff grid) and are excluded, the same
+// way Skybrush restricts proximity warnings to drones above the minimum
+// navigation altitude so a dense takeoff grid doesn't spam false positives.
+void DroneSwarm::ValidateSwarm() {
+    proximityViolations.clear();
+    minPairwiseDistance = -1.0f; // -1 signals "nothing was checked"
+
+    if (!isSwarmActive || activeDroneCount < 2) return;
+
+    // Threshold is derived from `spacing` rather than hard-coded, so it
+    // automatically tracks whatever spacing the swarm is currently using.
+    // Half of `spacing` allows two lit pixels of the same character (which
+    // are legitimately exactly `spacing` apart) to pass, while still
+    // catching drones that end up effectively coincident.
+    float safetyDistance = spacing * proximitySafetyFactor;
+
+    for (int a = 0; a < activeDroneCount; a++) {
+        Vector3 posA = drones[a].GetPosition();
+        for (int b = a + 1; b < activeDroneCount; b++) {
+            float dist = Vector3Distance(posA, drones[b].GetPosition());
+
+            if (minPairwiseDistance < 0.0f || dist < minPairwiseDistance) {
+                minPairwiseDistance = dist;
+            }
+
+            if (dist < safetyDistance) {
+                proximityViolations.push_back({ a, b, dist });
+            }
+        }
     }
 }
 
