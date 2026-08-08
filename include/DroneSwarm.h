@@ -53,22 +53,6 @@ private:
     float minPairwiseDistance;     // closest pair found on the last ValidateSwarm() pass, -1 if unchecked
     std::vector<ProximityViolation> proximityViolations;
 
-    // Scrolling ticker: fixed character "slots" scroll one character at a
-    // time. Each slot owns a permanent block of drones, so a tick only ever
-    // re-forms drones within their own slot instead of moving them across
-    // the whole display - this is what keeps scrolling collision-safe by
-    // construction rather than by after-the-fact checking.
-    bool scrollModeActive;
-    std::string scrollText;
-    int scrollCharIndex;      // index of the character currently in slot 0
-    float scrollTimer;        // seconds accumulated since the last tick
-    float scrollTickInterval; // seconds between character shifts
-    int scrollSlotCount;      // number of slots on the last AssignScrollTargets() pass
-
-    int GetMaxPixelsPerChar() const;  // widest "on" pixel count across the loaded font, sets drones-per-slot
-    int GetMaxCharWidth() const;      // widest character footprint, sets each slot's fixed pitch
-    void AssignScrollTargets();
-
     // Font & Text
     std::vector<FontPixel> fontData;
     std::unordered_map<char, std::vector<FontPixel>> charPixelMap;
@@ -101,8 +85,6 @@ public:
     void AssignDroneTargets();
     void AnimateDrones();
     void ValidateSwarm(); // Skybrush-style real-time proximity check, run every frame from AnimateDrones()
-    void ToggleScrollMode();
-    void SetScrollText(const std::string& text);
     void DrawDrones();
     void DrawDisplayGrid();
     bool HandlePicking(Ray ray); // Returns true if a drone was picked
@@ -148,8 +130,4 @@ public:
     bool HasProximityViolations() const { return !proximityViolations.empty(); }
     int GetProximityViolationCount() const { return (int)proximityViolations.size(); }
     float GetMinPairwiseDistance() const { return minPairwiseDistance; }
-
-    // Getters for the scrolling ticker
-    bool IsScrollModeActive() const { return scrollModeActive; }
-    int GetScrollSlotCount() const { return scrollSlotCount; }
 };
