@@ -133,6 +133,7 @@ void Runner::Update() {
         swarm.ToggleSwarmActive(); // Or however you flip the boolean
     }
     if (IsKeyPressed(KEY_F6)) swarm.displayToggle = !swarm.displayToggle;
+    if (IsKeyPressed(KEY_F7)) swarm.ToggleScrollMode();
     if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
 
     // picker, select drone optional
@@ -269,7 +270,7 @@ void Runner::HUD()
         DrawText("F4 - Change Drone Color", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F5 - Toggle Lift/Land Drones", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F6 - Toggle Display Grid", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText("F7 - Toggle Instructions", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("F7 - Toggle Scroll Mode (type + Enter sets ticker text)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("F11 - Toggle Fullscreen", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("R / F - Rotate Display (X Axis) tilt up/down", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("T / G - Rotate Display (Y Axis) tilt left/right", x, y, FONT_NORMAL, FONT_COLOR); y += line;
@@ -286,6 +287,13 @@ void Runner::HUD()
     DrawText(TextFormat("Drone Count : %d", swarm.GetTotalDrones()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Grid        : %d Rows x %d Columns", swarm.GetGridRows(), swarm.GetGridCols()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Canvas Limit: %d Lines | %d Max Width", swarm.GetDisplayMaxLines(), swarm.GetDisplayMaxWidth()), x, y, FONT_NORMAL, GREEN); y += line;
+
+    // Scrolling ticker status
+    if (swarm.IsScrollModeActive()) {
+        DrawText(TextFormat("Scroll Mode : ON  (%d slots)", swarm.GetScrollSlotCount()), x, y, FONT_NORMAL, GREEN); y += line;
+    } else {
+        DrawText("Scroll Mode : OFF (F7 to toggle)", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+    }
 
     // Proximity safety check (Skybrush-style real-time proximity warning)
     if (swarm.GetMinPairwiseDistance() < 0.0f) {

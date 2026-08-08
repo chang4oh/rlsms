@@ -3,6 +3,7 @@
 #include <fstream>
 #include <sstream>
 #include <iostream>
+#include <algorithm>
 
 // Extra vertical gap (in units of `spacing`) inserted between two stacked
 // display lines. Every line gets this gap above it EXCEPT the bottom-most
@@ -18,7 +19,9 @@ DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
     spacing(1.5f), radius(0.25f), gridLines(4), gridWidth(35), gridHeight(3),
     displayOffset({-26,20,-30}),
     displayRotation({40.0f * DEG2RAD, 0.0f, 0.0f}),
-    proximitySafetyFactor(0.5f), minPairwiseDistance(-1.0f)
+    proximitySafetyFactor(0.5f), minPairwiseDistance(-1.0f),
+    scrollModeActive(false), scrollCharIndex(0), scrollTimer(0.0f),
+    scrollTickInterval(0.6f), scrollSlotCount(0)
 {}
 
 DroneSwarm::~DroneSwarm() {
@@ -170,12 +173,166 @@ void DroneSwarm::AssignDroneTargets() {
     }
 }
 
+void DroneSwarm::ToggleScrollMode() {
+    scrollModeActive = !scrollModeActive;
+    scrollCharIndex = 0;
+    scrollTimer = 0.0f;
+    if (scrollModeActive) {
+        AssignScrollTargets();
+    } else {
+        AssignDroneTargets(); // hand control back to the normal chat/wrap display
+    }
+}
+
+void DroneSwarm::SetScrollText(const std::string& text) {
+    scrollText = text;
+    scrollCharIndex = 0;
+    scrollTimer = 0.0f;
+    if (scrollModeActive) AssignScrollTargets();
+}
+
+int DroneSwarm::GetMaxPixelsPerChar() const {
+    int maxCount = 0;
+    for (const auto& entry : charPixelMap) {
+        int count = 0;
+        for (const auto& pixel : entry.second) {
+            if (pixel.droneOn) count++;
+        }
+        maxCount = std::max(maxCount, count);
+    }
+    return maxCount;
+}
+
+int DroneSwarm::GetMaxCharWidth() const {
+    int maxWidth = 0;
+    for (const auto& entry : charWidthMap) {
+        maxWidth = std::max(maxWidth, entry.second);
+    }
+    return maxWidth;
+}
+
+// Fixed-slot scrolling ticker. The display is divided into `scrollSlotCount`
+// character-sized slots, each permanently reserved to the same block of
+// `dronesPerSlot` drones (sized for the "busiest" character in the font).
+// Every tick, each slot just looks up whichever character now falls in its
+// position and re-forms its OWN reserved drones into that character's
+// on-pixels - unused drones in the block are tucked into a small packed
+// grid behind the display. Because a slot's drones never leave that slot's
+// local footprint, a scroll tick can't create the long cross-display flights
+// that would be the main collision risk - each character stays "in place of"
+// its own slot the whole time.
+void DroneSwarm::AssignScrollTargets() {
+    Matrix transform = GetDisplayTransform();
+
+    for (auto& drone : drones) drone.SetCharID(-1);
+
+    if (!isSwarmActive) {
+        // Grounded: same convention as the normal display path - everyone goes home.
+        for (auto& drone : drones) {
+            Vector3 home = drone.GetHomePosition();
+            drone.SetTargetPosition({ home.x, home.y, home.z });
+        }
+        activeDroneCount = 0;
+        scrollSlotCount = 0;
+        return;
+    }
+
+    int maxPixelsPerChar = GetMaxPixelsPerChar();
+    int cellWidth = GetMaxCharWidth();
+
+    if (scrollText.empty() || maxPixelsPerChar <= 0 || cellWidth <= 0) {
+        activeDroneCount = 0;
+        scrollSlotCount = 0;
+        return;
+    }
+
+    int numSlots = std::min(displayMaxWidth / cellWidth, totalDrones / maxPixelsPerChar);
+    numSlots = std::max(numSlots, 1);
+    scrollSlotCount = numSlots;
+
+    int dronesPerSlot = maxPixelsPerChar;
+    int textLen = (int)scrollText.size();
+    const int kIdleCols = 5; // packing width for a slot's unused/idle drones
+
+    for (int slot = 0; slot < numSlots; slot++) {
+        int reservedStart = slot * dronesPerSlot;
+        float slotBaseX = slot * cellWidth * spacing;
+
+        int idx = ((scrollCharIndex + slot) % textLen + textLen) % textLen;
+        char c = scrollText[idx];
+        auto pixelsIt = charPixelMap.find(c);
+
+        int usedInSlot = 0;
+        if (pixelsIt != charPixelMap.end()) {
+            for (const auto& pixel : pixelsIt->second) {
+                if (!pixel.droneOn) continue;
+
+                int droneIdx = reservedStart + usedInSlot;
+                if (droneIdx >= totalDrones) break;
+
+                float invertedRow = 7 - pixel.rowIndex;
+                float localX = slotBaseX + (spacing / 2.0f) + (spacing * pixel.colIndex);
+                float localY = (spacing * invertedRow) - (spacing / 2.0f);
+                Vector3 localPos = { localX, localY, 0.0f };
+
+                drones[droneIdx].SetTargetPosition(Vector3Transform(localPos, transform));
+                drones[droneIdx].SetCharID(slot);
+                usedInSlot++;
+            }
+        }
+
+        // Park this slot's remaining reserved drones in a small packed grid
+        // behind the display, still local to the slot's own X range - each
+        // one exactly `spacing` apart so they never trip the proximity check
+        // against each other.
+        for (int j = usedInSlot; j < dronesPerSlot; j++) {
+            int droneIdx = reservedStart + j;
+            if (droneIdx >= totalDrones) break;
+
+            int idleCol = j % kIdleCols;
+            int idleRow = j / kIdleCols;
+            float parkX = slotBaseX + idleCol * spacing;
+            float parkY = -3.0f * spacing - idleRow * spacing;
+            float parkZ = -3.0f * spacing;
+            Vector3 localPos = { parkX, parkY, parkZ };
+
+            drones[droneIdx].SetTargetPosition(Vector3Transform(localPos, transform));
+            drones[droneIdx].SetCharID(-1);
+        }
+    }
+
+    activeDroneCount = std::min(numSlots * dronesPerSlot, totalDrones);
+
+    // Any drones beyond the reserved scroll block use the same holding
+    // pattern as the normal (non-scrolling) display path.
+    for (int i = activeDroneCount; i < totalDrones; i++) {
+        int holdingCols = 30;
+        float localX = (i % holdingCols) * spacing;
+        float localY = (i / holdingCols) * spacing;
+        float localZ = -15.0f * spacing;
+        Vector3 localPos = { localX, localY, localZ };
+        drones[i].SetTargetPosition(Vector3Transform(localPos, transform));
+        drones[i].SetCharID(-1);
+    }
+}
+
+
 void DroneSwarm::AnimateDrones() {
     float frameTime = GetFrameTime();
     for (auto& drone : drones) {
         drone.Update(isSwarmActive, frameTime);
 
     }
+
+    if (scrollModeActive && !scrollText.empty()) {
+        scrollTimer += frameTime;
+        if (scrollTimer >= scrollTickInterval) {
+            scrollTimer -= scrollTickInterval;
+            scrollCharIndex++;
+            AssignScrollTargets();
+        }
+    }
+
     ValidateSwarm();
 }
 
@@ -351,12 +508,20 @@ void DroneSwarm::AdjustLightSpread(float delta) {
 }
 
 void DroneSwarm::ProcessTyping(int key) {
+    if (scrollModeActive) {
+        scrollText += (char)toupper(key);
+        return;
+    }
     displayText += (char)toupper(key);
     scrollIndex = 0; // Instantly scroll down to live view
     AssignDroneTargets();
 }
 
 void DroneSwarm::ProcessBackspace() {
+    if (scrollModeActive) {
+        if (!scrollText.empty()) scrollText.pop_back();
+        return;
+    }
     if (!displayText.empty()) {
         displayText.pop_back();
         scrollIndex = 0; // Instantly scroll down to live view
@@ -365,6 +530,13 @@ void DroneSwarm::ProcessBackspace() {
 }
 
 void DroneSwarm::ProcessEnter() {
+    if (scrollModeActive) {
+        // Commit the typed text and (re)start the ticker from the beginning.
+        scrollCharIndex = 0;
+        scrollTimer = 0.0f;
+        AssignScrollTargets();
+        return;
+    }
     if (!displayText.empty() && displayText.find_first_not_of(' ') != std::string::npos) {
         rawTextHistory.push_back(displayText);
         displayText = "";
