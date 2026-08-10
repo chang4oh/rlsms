@@ -80,7 +80,7 @@ Matrix DroneSwarm::GetDisplayTransform() const {
 
 void DroneSwarm::AssignDroneTargets() {
     activeDroneCount = 0;
-    const int kDefaultCharWidth = 4;
+    const int kDefaultCharWidth = 2;
 
     Matrix transform = GetDisplayTransform();
     std::vector<std::string> displayLines = GetWrappedDisplayLines();
