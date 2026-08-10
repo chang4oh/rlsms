@@ -121,6 +121,13 @@ void TestReelInvariantAndCache() {
         reel.cells.begin() + static_cast<std::ptrdiff_t>(endOfContent), reel.cells.end(),
         [](const message_ticker::ReelCell& cell) { return cell.character == ' ' && !cell.hasMessageColor; }));
 
+    // A second renderer (the CSV-driven drone grid) may expose a larger
+    // window than ImGui. It receives the same blank-only protection without
+    // changing the ImGui geometry.
+    const auto physicalReel = message_ticker::BuildTickerReel(selected, users, {10, 1}, 3, "Waiting", 64);
+    CHECK(physicalReel.cells.size() > 64);
+    CHECK(CountSubstring(ReelText(physicalReel), "ADA: hello") == 1);
+
     for (std::size_t offset = 0; offset < reel.cells.size(); ++offset) {
         std::set<std::size_t> windowIndices;
         for (std::size_t index = 0; index < visible; ++index) {
@@ -135,8 +142,11 @@ void TestReelInvariantAndCache() {
     config.geometry = {10, 2};
     config.gapCharacters = 2;
     CHECK(message_ticker::EnsureTickerReel(state, messages, users, 1, 1, config));
+    const std::uint64_t firstReelRevision = state.reelRevision;
     CHECK(!message_ticker::EnsureTickerReel(state, messages, users, 1, 1, config));
+    CHECK(state.reelRevision == firstReelRevision);
     CHECK(message_ticker::EnsureTickerReel(state, messages, users, 2, 1, config));
+    CHECK(state.reelRevision == firstReelRevision + 1);
     config.geometry.lineCount = 3;
     CHECK(message_ticker::EnsureTickerReel(state, messages, users, 2, 1, config));
 }
@@ -171,6 +181,24 @@ void TestFrameRateIndependentTimingAndTyping() {
     message_ticker::NoteTyping(oneSecond, 2, 0.5);
     CHECK(message_ticker::CurrentTypingUser(oneSecond, 1.39, 0.9) == std::optional<message_ticker::UserId>(2));
     CHECK(!message_ticker::CurrentTypingUser(oneSecond, 1.41, 0.9).has_value());
+    CHECK(oneSecond.offset == offsetBeforeTyping);
+
+    message_ticker::TypingPresenceState presence;
+    message_ticker::NoteTyping(presence, 1, "first draft", 0.0);
+    message_ticker::NoteTyping(presence, 2, "second draft", 0.3);
+    const auto firstPresence = message_ticker::CurrentTypingPresence(presence, 0.9, 2.5, 1.0);
+    CHECK(firstPresence.has_value() && firstPresence->userId == 1);
+    CHECK(firstPresence.has_value() && firstPresence->draft == "first draft");
+
+    const auto secondPresence = message_ticker::CurrentTypingPresence(presence, 1.1, 2.5, 1.0);
+    CHECK(secondPresence.has_value() && secondPresence->userId == 2);
+    message_ticker::NoteTyping(presence, 1, "first draft updated", 1.3);
+    const auto rotatedPresence = message_ticker::CurrentTypingPresence(presence, 2.2, 2.5, 1.0);
+    CHECK(rotatedPresence.has_value() && rotatedPresence->userId == 1);
+    message_ticker::ClearTypingFor(presence, 1);
+    const auto afterClear = message_ticker::CurrentTypingPresence(presence, 2.3, 2.5, 1.0);
+    CHECK(afterClear.has_value() && afterClear->userId == 2);
+    CHECK(!message_ticker::CurrentTypingPresence(presence, 3.9, 2.5, 1.0).has_value());
     CHECK(oneSecond.offset == offsetBeforeTyping);
 }
 

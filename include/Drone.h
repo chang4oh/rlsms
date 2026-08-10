@@ -2,6 +2,9 @@
 #include "raylib.h"
 #include "raymath.h"
 
+#include <cstddef>
+#include <vector>
+
 enum class SwarmState {
     GROUNDED,
     WAITING_TO_LIFT,
@@ -15,6 +18,10 @@ enum class SwarmState {
 class Drone {
 private:
     int charID = -1;
+    int characterSlotId = -1;
+    Color displayColor = WHITE;
+    bool displayCell = false;
+    bool displayVisible = false;
 
     Vector3 position;
     Vector3 targetPosition;
@@ -25,10 +32,13 @@ private:
     float takeoffDelay; // Staggered timer
     float initialDelay;      // Remember the stagger for future liftoffs
 
-    const float LIFT_SPEED = 5.0f;
-    const float FLIGHT_SPEED = 8.0f;
-    const float LAND_SPEED = 3.0f;
-    const float LIFT_HEIGHT = 5.0f;
+    std::vector<Vector3> flightWaypoints;
+    std::size_t nextWaypoint = 0;
+
+    static constexpr float LIFT_SPEED = 5.0f;
+    static constexpr float FLIGHT_SPEED = 8.0f;
+    static constexpr float LAND_SPEED = 3.0f;
+    static constexpr float LIFT_HEIGHT = 5.0f;
 
 public:
     Drone(Vector3 startPos, float delay = 0.0f);
@@ -46,8 +56,25 @@ public:
 
     void SetPosition(Vector3 pos);
     void SetTargetPosition(Vector3 target);
+    // The short staging point is normally just behind the display plane.
+    // Unlike the old index-scaled altitude lanes, it never sends a drone far
+    // above the character area before a ticker update.
+    void SetFlightPath(Vector3 finalTarget, Vector3 stagingPoint);
     void SetSelected(bool sel);
 
     void SetCharID(int id);
     int GetCharID() const;
+    void SetCharacterSlotId(int id);
+    int GetCharacterSlotId() const;
+    void SetDisplayColor(Color color);
+    Color GetDisplayColor() const;
+    void SetDisplayCell(bool value);
+    bool IsDisplayCell() const;
+    void SetDisplayVisible(bool value);
+    bool IsDisplayVisible() const;
+    bool IsFlightPlanComplete(float threshold = 0.2f) const;
+    float GetMaximumPlannedHeight() const;
+
+    static constexpr float GetMaximumSpeed() { return FLIGHT_SPEED; }
+    static constexpr float GetMinimumTakeoffHeight() { return LIFT_HEIGHT; }
 };

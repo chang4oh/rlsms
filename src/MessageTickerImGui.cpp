@@ -22,38 +22,39 @@ ImU32 CellColor(const ReelCell& cell) {
 ImGuiTickerLayout MeasureMessageTicker(
     ImFont* const monospaceFont,
     const float fontSize,
-    const std::size_t lineCount,
+    ReelGeometry geometry,
     const float requestedWidth) {
     IM_ASSERT(monospaceFont != nullptr);
     IM_ASSERT(fontSize > 0.0f);
 
+    geometry.charsPerLine = std::max<std::size_t>(1, geometry.charsPerLine);
+    geometry.lineCount = std::max<std::size_t>(1, geometry.lineCount);
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float outerWidth = requestedWidth > 0.0f ? requestedWidth : ImGui::GetContentRegionAvail().x;
-    const float innerWidth = std::max(1.0f, outerWidth - style.WindowPadding.x * 2.0f);
     const float characterWidth = std::max(
         1.0f,
         monospaceFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, "M").x);
+    const float desiredInnerWidth = characterWidth * static_cast<float>(geometry.charsPerLine);
+    const float outerWidth = requestedWidth > 0.0f
+                                 ? requestedWidth
+                                 : desiredInnerWidth + style.WindowPadding.x * 2.0f;
+    const float innerWidth = std::max(1.0f, outerWidth - style.WindowPadding.x * 2.0f);
     const float lineHeight = std::max(
         1.0f,
         monospaceFont->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, "M").y + style.ItemSpacing.y);
-    const std::size_t normalizedLines = std::max<std::size_t>(1, lineCount);
-    const std::size_t charsPerLine = std::max<std::size_t>(
-        1,
-        static_cast<std::size_t>(std::floor(innerWidth / characterWidth)));
 
     return {
-        {charsPerLine, normalizedLines},
+        geometry,
         monospaceFont,
         fontSize,
-        characterWidth,
+        innerWidth / static_cast<float>(geometry.charsPerLine),
         lineHeight,
         outerWidth,
         innerWidth,
-        lineHeight * static_cast<float>(normalizedLines) + style.WindowPadding.y * 2.0f,
+        lineHeight * static_cast<float>(geometry.lineCount) + style.WindowPadding.y * 2.0f,
     };
 }
 
-void DrawMessageTickerReel(const TickerState& state, const ImGuiTickerLayout& layout) {
+void DrawMessageTickerFrame(const TickerDisplayFrame& frame, const ImGuiTickerLayout& layout) {
     const ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     const bool visible = ImGui::BeginChild(
         "MessageTickerReel",
@@ -69,39 +70,21 @@ void DrawMessageTickerReel(const TickerState& state, const ImGuiTickerLayout& la
         ImDrawList* const drawList = ImGui::GetWindowDrawList();
         drawList->PushClipRect(origin, clipMax, true);
 
-        if (!state.reel.cells.empty()) {
-            std::string run;
-            run.reserve(layout.geometry.charsPerLine);
-            for (std::size_t line = 0; line < layout.geometry.lineCount; ++line) {
-                std::size_t column = 0;
-                while (column < layout.geometry.charsPerLine) {
-                    const std::size_t visibleIndex = line * layout.geometry.charsPerLine + column;
-                    const ImU32 color = CellColor(VisibleCellAt(state, visibleIndex));
-                    const std::size_t runStart = column;
-                    run.clear();
-
-                    do {
-                        const ReelCell& cell = VisibleCellAt(
-                            state, line * layout.geometry.charsPerLine + column);
-                        if (CellColor(cell) != color) {
-                            break;
-                        }
-                        run.push_back(cell.character);
-                        ++column;
-                    } while (column < layout.geometry.charsPerLine);
-
-                    const ImVec2 position(
-                        origin.x + static_cast<float>(runStart) * layout.characterWidth,
-                        origin.y + static_cast<float>(line) * layout.lineHeight);
-                    drawList->AddText(
-                        layout.font,
-                        layout.fontSize,
-                        position,
-                        color,
-                        run.data(),
-                        run.data() + run.size());
-                }
+        for (const TickerFrameCell& frameCell : frame.cells) {
+            if (frameCell.line < 0 || frameCell.line >= frame.lineCount ||
+                frameCell.column < 0 || frameCell.column >= frame.columnCount) {
+                continue;
             }
+            const char glyph[] = {frameCell.cell.character, '\0'};
+            const ImVec2 position(
+                origin.x + static_cast<float>(frameCell.column) * layout.columnWidth,
+                origin.y + static_cast<float>(frameCell.line) * layout.lineHeight);
+            drawList->AddText(
+                layout.font,
+                layout.fontSize,
+                position,
+                CellColor(frameCell.cell),
+                glyph);
         }
 
         drawList->PopClipRect();

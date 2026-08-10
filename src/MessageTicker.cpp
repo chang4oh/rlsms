@@ -169,12 +169,15 @@ TickerReel BuildTickerReel(
     const std::span<const UserProfile> users,
     const ReelGeometry& geometry,
     const std::size_t gapCharacters,
-    const std::string_view emptyStateText) {
+    const std::string_view emptyStateText,
+    const std::size_t minimumVisibleCellCount) {
     const ReelGeometry normalizedGeometry{
         std::max<std::size_t>(1, geometry.charsPerLine),
         std::max<std::size_t>(1, geometry.lineCount),
     };
-    const std::size_t visibleCount = VisibleCharacterCount(normalizedGeometry);
+    const std::size_t visibleCount = std::max(
+        VisibleCharacterCount(normalizedGeometry),
+        minimumVisibleCellCount);
     const std::size_t gap = std::max<std::size_t>(1, gapCharacters);
 
     TickerReel reel;
@@ -224,8 +227,15 @@ bool EnsureTickerReel(
     }
 
     const std::vector<MessageRef> selected = SelectMessagesForTicker(fullHistory, config.selection);
-    state.reel = BuildTickerReel(selected, users, config.geometry, config.gapCharacters);
+    state.reel = BuildTickerReel(
+        selected,
+        users,
+        config.geometry,
+        config.gapCharacters,
+        "Waiting for messages...",
+        config.minimumVisibleCellCount);
     state.offset = state.reel.cells.empty() ? 0 : state.offset % state.reel.cells.size();
+    ++state.reelRevision;
     state.builtFor = key;
     return true;
 }
@@ -289,6 +299,92 @@ std::optional<UserId> CurrentTypingUser(
 void ClearTypingFor(TickerState& state, const UserId userId) {
     if (state.typing.has_value() && state.typing->userId == userId) {
         state.typing.reset();
+    }
+}
+
+void NoteTyping(
+    TypingPresenceState& state,
+    const UserId userId,
+    std::string draft,
+    const double nowSeconds) {
+    if (userId == 0 || !std::isfinite(nowSeconds)) {
+        return;
+    }
+
+    const auto existing = std::find_if(state.entries.begin(), state.entries.end(), [userId](const TypingPresence& entry) {
+        return entry.userId == userId;
+    });
+    if (existing == state.entries.end()) {
+        state.entries.push_back({userId, std::move(draft), nowSeconds});
+    } else {
+        existing->draft = std::move(draft);
+        existing->lastEventSeconds = nowSeconds;
+    }
+
+    // A new typer joins the rotation after the currently displayed user's
+    // dwell; it never steals the indicator instantly.
+    if (!state.displayedUserId.has_value()) {
+        state.displayedUserId = userId;
+        state.displayedSinceSeconds = nowSeconds;
+    }
+}
+
+std::optional<TypingPresence> CurrentTypingPresence(
+    TypingPresenceState& state,
+    const double nowSeconds,
+    const double staleSeconds,
+    const double dwellSeconds) {
+    if (!std::isfinite(nowSeconds) || staleSeconds <= 0.0) {
+        state.entries.clear();
+        state.displayedUserId.reset();
+        return std::nullopt;
+    }
+
+    state.entries.erase(
+        std::remove_if(state.entries.begin(), state.entries.end(), [nowSeconds, staleSeconds](const TypingPresence& entry) {
+            return nowSeconds - entry.lastEventSeconds >= staleSeconds;
+        }),
+        state.entries.end());
+    if (state.entries.empty()) {
+        state.displayedUserId.reset();
+        return std::nullopt;
+    }
+
+    const auto current = std::find_if(
+        state.entries.begin(), state.entries.end(), [&state](const TypingPresence& entry) {
+            return state.displayedUserId.has_value() && entry.userId == state.displayedUserId.value();
+        });
+    if (current == state.entries.end()) {
+        const auto newest = std::max_element(
+            state.entries.begin(), state.entries.end(), [](const TypingPresence& left, const TypingPresence& right) {
+                return left.lastEventSeconds < right.lastEventSeconds;
+            });
+        state.displayedUserId = newest->userId;
+        state.displayedSinceSeconds = nowSeconds;
+        return *newest;
+    }
+
+    if (state.entries.size() > 1 && dwellSeconds > 0.0 &&
+        nowSeconds - state.displayedSinceSeconds >= dwellSeconds) {
+        auto next = std::next(current);
+        if (next == state.entries.end()) {
+            next = state.entries.begin();
+        }
+        state.displayedUserId = next->userId;
+        state.displayedSinceSeconds = nowSeconds;
+        return *next;
+    }
+    return *current;
+}
+
+void ClearTypingFor(TypingPresenceState& state, const UserId userId) {
+    state.entries.erase(
+        std::remove_if(state.entries.begin(), state.entries.end(), [userId](const TypingPresence& entry) {
+            return entry.userId == userId;
+        }),
+        state.entries.end());
+    if (state.displayedUserId.has_value() && state.displayedUserId.value() == userId) {
+        state.displayedUserId.reset();
     }
 }
 

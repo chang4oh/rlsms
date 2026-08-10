@@ -51,6 +51,10 @@ private:
     Model moonModel{};
 
     bool boxSelected; // Tracks UI selection state
+    // F1 is the sole mode switch: write mode owns the visible cursor and
+    // pauses scene/camera input; camera mode hides the cursor and releases
+    // those controls back to the 3D view.
+    bool writeMode = false;
 
     // Dear ImGui ticker state persists across frames. It is a cache/view over
     // DroneSwarm's message store, never another message store.
@@ -59,11 +63,20 @@ private:
     message_ticker::TickerMotion tickerMotion;
     message_ticker::UserId activeUserId = 1;
     std::optional<message_ticker::UserId> historyFilterUserId;
+    std::optional<message_ticker::TypingPresence> currentTypingPresence;
     std::string composeBuffer;
+    std::string newUserName;
+    float newUserColor[4]{0.35f, 0.75f, 1.0f, 1.0f};
     ImFont* tickerFont = nullptr;
     float tickerFontSize = 16.0f;
+    float imguiScale = 1.0f;
+    float imguiFontAtlasScale = 1.0f;
+    int tickerViewportColumns = 30;
     int tickerLineCount = 3;
-    static constexpr double kTypingHoldSeconds = 0.9;
+    static constexpr float kBaseImGuiFontSize = 13.0f;
+    static constexpr float kBaseTickerFontSize = 16.0f;
+    static constexpr double kTypingHoldSeconds = 2.5;
+    static constexpr double kTypingDwellSeconds = 1.5;
 
     void Initialize();  // initialize objects and variables
     void Update();  // key press or any update
@@ -71,6 +84,10 @@ private:
     void Shutdown();    // deinitialize
     void HUD(); // displays data to screen
     void DrawMessageTickerPanel();
+    float GetDesiredImGuiScale() const;
+    float GetMaximumImGuiScale() const;
+    void RefreshImGuiScale();
+    void RefreshTypingPresence();
 
 public:
     Runner();

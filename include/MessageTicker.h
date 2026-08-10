@@ -32,6 +32,7 @@ struct UserProfile {
     UserId id = 0;
     std::string displayName;
     Rgba8 color{};
+    bool active = true;
 
     friend bool operator==(const UserProfile&, const UserProfile&) = default;
 };
@@ -74,6 +75,10 @@ struct TickerBuildConfig {
     TickerSelection selection;
     std::size_t gapCharacters = 8;
     ReelGeometry geometry{};
+    // A second renderer can have a different physical viewport from ImGui.
+    // This extends the strict blank-padding invariant to its largest possible
+    // window without changing the ImGui line layout.
+    std::size_t minimumVisibleCellCount = 0;
 
     friend bool operator==(const TickerBuildConfig&, const TickerBuildConfig&) = default;
 };
@@ -87,8 +92,10 @@ struct TickerBuildKey {
 };
 
 struct TickerMotion {
-    std::size_t charactersPerTick = 2;
-    double tickIntervalSeconds = 0.120;
+    // A physical drone formation advances one character at a time by default.
+    // Runner additionally waits for the whole formation before this timer runs.
+    std::size_t charactersPerTick = 1;
+    double tickIntervalSeconds = 0.500;
     bool paused = false;
 };
 
@@ -102,9 +109,38 @@ struct TickerReel {
     std::vector<ReelCell> cells;
 };
 
+// A renderer-facing, already-laid-out view of the cached reel. It contains no
+// second message store: adapters may rebuild this short frame when the scroll
+// offset, typing preview, or physical glyph geometry changes.
+struct TickerFrameCell {
+    ReelCell cell{};
+    int line = 0;            // Top-to-bottom display line.
+    int column = 0;          // CSV/display column at which this glyph begins.
+    int advanceColumns = 1;  // Its CSV advance, including its trailing space.
+    bool isTypingPreview = false;
+};
+
+struct TickerDisplayFrame {
+    int columnCount = 1;
+    int lineCount = 1;
+    std::vector<TickerFrameCell> cells;
+};
+
 struct TypingSlot {
     UserId userId = 0;
     double lastEventSeconds = 0.0;
+};
+
+struct TypingPresence {
+    UserId userId = 0;
+    std::string draft;
+    double lastEventSeconds = 0.0;
+};
+
+struct TypingPresenceState {
+    std::vector<TypingPresence> entries;
+    std::optional<UserId> displayedUserId;
+    double displayedSinceSeconds = 0.0;
 };
 
 // Keep exactly one instance of this plain struct in long-lived app state.
@@ -112,8 +148,14 @@ struct TypingSlot {
 struct TickerState {
     TickerReel reel;
     std::optional<TickerBuildKey> builtFor;
+    // Changes only when the cached reel is rebuilt. Renderers can use this to
+    // notice a new vector even if its address and size happened to be reused.
+    std::uint64_t reelRevision = 0;
     std::size_t offset = 0;
     double tickAccumulatorSeconds = 0.0;
+    TypingPresenceState typingPresence;
+    // Kept for compatibility with the original single-slot helpers. New UI
+    // uses typingPresence so several recently active users can rotate.
     std::optional<TypingSlot> typing;
 };
 
@@ -140,7 +182,8 @@ TickerReel BuildTickerReel(
     std::span<const UserProfile> users,
     const ReelGeometry& geometry,
     std::size_t gapCharacters,
-    std::string_view emptyStateText = "Waiting for messages...");
+    std::string_view emptyStateText = "Waiting for messages...",
+    std::size_t minimumVisibleCellCount = 0);
 
 // Compare the plain build key and rebuild only when a real source/config/
 // geometry change happened. Rebuilding retains the old offset modulo the new
@@ -168,5 +211,20 @@ std::optional<UserId> CurrentTypingUser(
     double nowSeconds,
     double holdSeconds);
 void ClearTypingFor(TickerState& state, UserId userId);
+
+// Multi-user typing presence stays separate from the message/reel cache. The
+// displayed user is held for a dwell period before rotating to another active
+// typer, then disappears after a silence timeout.
+void NoteTyping(
+    TypingPresenceState& state,
+    UserId userId,
+    std::string draft,
+    double nowSeconds);
+std::optional<TypingPresence> CurrentTypingPresence(
+    TypingPresenceState& state,
+    double nowSeconds,
+    double staleSeconds,
+    double dwellSeconds);
+void ClearTypingFor(TypingPresenceState& state, UserId userId);
 
 } // namespace message_ticker

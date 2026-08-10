@@ -1,5 +1,8 @@
 #include "Drone.h"
 
+#include <algorithm>
+#include <cmath>
+
 Drone::Drone(Vector3 startPos, float delay) :
     position(startPos), targetPosition(startPos), homePosition(startPos),
     selected(false), state(SwarmState::GROUNDED), takeoffDelay(delay), initialDelay(delay) {}
@@ -48,18 +51,28 @@ void Drone::Update(bool isSwarmActive, float frameTime) {
          *set position to targetPosition stabalize position
          */
         case SwarmState::FLYING: {
-            // Constantly track target position so typing updates instantly
-            Vector3 dir = Vector3Subtract(targetPosition, position);
+            // A display slot provides a staged path (lift -> lane -> final
+            // pixel). Direct targets still work for the legacy/ground path.
+            const Vector3 destination = nextWaypoint < flightWaypoints.size()
+                                            ? flightWaypoints[nextWaypoint]
+                                            : targetPosition;
+            Vector3 dir = Vector3Subtract(destination, position);
             float dist = Vector3Length(dir);
 
             if (dist > 0.01f) {
                 dir = Vector3Normalize(dir);
-                position = Vector3Add(position, Vector3Scale(dir, FLIGHT_SPEED * frameTime));
-
-                // Prevent overshooting the target
-                if (Vector3Length(Vector3Subtract(targetPosition, position)) > dist) {
-                    position = targetPosition;
+                const float step = FLIGHT_SPEED * frameTime;
+                if (step >= dist) {
+                    position = destination;
+                    if (nextWaypoint < flightWaypoints.size()) {
+                        ++nextWaypoint;
+                    }
+                } else {
+                    position = Vector3Add(position, Vector3Scale(dir, step));
                 }
+            } else if (nextWaypoint < flightWaypoints.size()) {
+                position = destination;
+                ++nextWaypoint;
             }
             break;
         }
@@ -110,8 +123,55 @@ Vector3 Drone::GetHomePosition() const { return homePosition; }
 bool Drone::IsSelected() const { return selected; }
 
 void Drone::SetPosition(Vector3 pos) { position = pos; }
-void Drone::SetTargetPosition(Vector3 target) { targetPosition = target; }
+void Drone::SetTargetPosition(Vector3 target) {
+    targetPosition = target;
+    flightWaypoints.clear();
+    nextWaypoint = 0;
+}
+
+void Drone::SetFlightPath(const Vector3 finalTarget, const Vector3 stagingPoint) {
+    // Reassigning an unchanged staged display frame must not restart a drone
+    // that is already moving into its permanent pixel cell.
+    if (Vector3Distance(targetPosition, finalTarget) < 0.01f &&
+        (nextWaypoint < flightWaypoints.size() || Vector3Distance(position, finalTarget) < 0.01f)) {
+        return;
+    }
+
+    targetPosition = finalTarget;
+    flightWaypoints.clear();
+    nextWaypoint = 0;
+
+    // The staging point is a shallow point behind the target display cell.
+    // It avoids the former one-altitude-band-per-drone path, which could send
+    // late-index drones tens of metres above the display before every tick.
+    if (Vector3Distance(position, stagingPoint) > 0.01f) {
+        flightWaypoints.push_back(stagingPoint);
+    }
+    if (Vector3Distance(stagingPoint, finalTarget) > 0.01f) {
+        flightWaypoints.push_back(finalTarget);
+    }
+}
 void Drone::SetSelected(bool sel) { selected = sel; }
 
 int Drone::GetCharID() const { return charID; }
 void Drone::SetCharID(int charID) { this->charID = charID; }
+void Drone::SetCharacterSlotId(const int id) { characterSlotId = id; }
+int Drone::GetCharacterSlotId() const { return characterSlotId; }
+void Drone::SetDisplayColor(const Color color) { displayColor = color; }
+Color Drone::GetDisplayColor() const { return displayColor; }
+void Drone::SetDisplayCell(const bool value) { displayCell = value; }
+bool Drone::IsDisplayCell() const { return displayCell; }
+void Drone::SetDisplayVisible(const bool value) { displayVisible = value; }
+bool Drone::IsDisplayVisible() const { return displayVisible; }
+bool Drone::IsFlightPlanComplete(const float threshold) const {
+    return state == SwarmState::FLYING && nextWaypoint >= flightWaypoints.size() &&
+           Vector3Distance(position, targetPosition) <= threshold;
+}
+
+float Drone::GetMaximumPlannedHeight() const {
+    float maximum = std::max(position.y, targetPosition.y);
+    for (std::size_t index = nextWaypoint; index < flightWaypoints.size(); ++index) {
+        maximum = std::max(maximum, flightWaypoints[index].y);
+    }
+    return maximum;
+}
