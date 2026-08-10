@@ -1,9 +1,11 @@
 #pragma once
 #include <vector>
 #include <string>
+#include <cstdint>
 #include <unordered_map>
 #include "raylib.h"
 #include "Drone.h"
+#include "MessageTicker.h"
 
 struct FontPixel {
     char character;
@@ -58,7 +60,15 @@ private:
     std::unordered_map<char, std::vector<FontPixel>> charPixelMap;
     std::unordered_map<char, int> charWidthMap;
     std::string displayText;
-    std::vector<std::string> rawTextHistory;
+
+    // One source of truth for sent messages. The ticker, 3D history view and
+    // ImGui log all derive from this vector; none keeps a second message list.
+    std::vector<message_ticker::UserProfile> users;
+    std::vector<message_ticker::ChatMessage> messages;
+    std::uint64_t messageRevision = 0;
+    std::uint64_t userPresentationRevision = 0;
+    message_ticker::MessageId nextMessageId = 1;
+    std::uint64_t nextMessageSequence = 1;
 
     // Rendering Data
     Mesh droneMesh;
@@ -111,6 +121,18 @@ public:
     void ProcessBackspace();
     void ProcessEnter();
 
+    // Message mutations live here so every derived view observes the same
+    // change. `SetLiveDraft` is intentionally separate: it is unsent UI
+    // state, not a second message store.
+    void UpsertUser(message_ticker::UserProfile user);
+    message_ticker::MessageId AppendMessage(
+        message_ticker::UserId authorId,
+        std::string text,
+        std::int64_t sentAtUnixMilliseconds);
+    bool UpdateMessageText(message_ticker::MessageId id, std::string text);
+    bool DeleteMessage(message_ticker::MessageId id);
+    void SetLiveDraft(std::string text);
+
     bool displayToggle = false;
     bool isSwarmActive;
 
@@ -119,6 +141,10 @@ public:
     int GetGridRows() const { return totalDroneRow; }
     int GetGridCols() const { return totalDroneColumn; }
     std::string GetDisplayText() const { return displayText; }
+    const std::vector<message_ticker::UserProfile>& GetUsers() const { return users; }
+    const std::vector<message_ticker::ChatMessage>& GetMessages() const { return messages; }
+    std::uint64_t GetMessageRevision() const { return messageRevision; }
+    std::uint64_t GetUserPresentationRevision() const { return userPresentationRevision; }
     Matrix GetDisplayTransform() const;
 
     Vector3 GetDisplayOffset() const { return displayOffset; }

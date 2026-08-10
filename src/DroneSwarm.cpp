@@ -1,5 +1,7 @@
 #include "DroneSwarm.h"
 #include "raymath.h"
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 #include <iostream>
@@ -9,6 +11,25 @@
 // ("last") line in the wrapped-lines list, which sits flush with no line
 // below it to separate from.
 static constexpr float kLineGapSpacing = 2.0f;
+
+namespace {
+
+std::string UppercaseAscii(std::string text) {
+    for (char& character : text) {
+        if (character >= 'a' && character <= 'z') {
+            character = static_cast<char>(character - 'a' + 'A');
+        }
+    }
+    return text;
+}
+
+bool HasVisibleText(const std::string& text) {
+    return std::any_of(text.begin(), text.end(), [](const unsigned char character) {
+        return !std::isspace(character);
+    });
+}
+
+} // namespace
 
 DroneSwarm::DroneSwarm(int gridGroundSize, float gridSpacing):
     totalDrones(100), totalDroneRow(10), totalDroneColumn(10),
@@ -350,27 +371,106 @@ void DroneSwarm::AdjustLightSpread(float delta) {
     if (lightSpread < 0.1f) lightSpread = 0.1f;
 }
 
-void DroneSwarm::ProcessTyping(int key) {
-    displayText += (char)toupper(key);
-    scrollIndex = 0; // Instantly scroll down to live view
+void DroneSwarm::UpsertUser(message_ticker::UserProfile user) {
+    const auto existing = std::find_if(users.begin(), users.end(), [id = user.id](const auto& candidate) {
+        return candidate.id == id;
+    });
+
+    if (existing == users.end()) {
+        users.push_back(std::move(user));
+        ++userPresentationRevision;
+        return;
+    }
+    if (*existing != user) {
+        *existing = std::move(user);
+        ++userPresentationRevision;
+    }
+}
+
+message_ticker::MessageId DroneSwarm::AppendMessage(
+    const message_ticker::UserId authorId,
+    std::string text,
+    const std::int64_t sentAtUnixMilliseconds) {
+    if (!HasVisibleText(text)) {
+        return 0;
+    }
+
+    const message_ticker::MessageId id = nextMessageId++;
+    messages.push_back({id, authorId, std::move(text), sentAtUnixMilliseconds, nextMessageSequence++});
+    ++messageRevision;
+    displayText.clear();
+    scrollIndex = 0;
+    AssignDroneTargets();
+    return id;
+}
+
+bool DroneSwarm::UpdateMessageText(const message_ticker::MessageId id, std::string text) {
+    if (!HasVisibleText(text)) {
+        return false;
+    }
+
+    const auto message = std::find_if(messages.begin(), messages.end(), [id](const auto& candidate) {
+        return candidate.id == id;
+    });
+    if (message == messages.end() || message->text == text) {
+        return false;
+    }
+
+    message->text = std::move(text);
+    ++messageRevision;
+    AssignDroneTargets();
+    return true;
+}
+
+bool DroneSwarm::DeleteMessage(const message_ticker::MessageId id) {
+    const auto message = std::find_if(messages.begin(), messages.end(), [id](const auto& candidate) {
+        return candidate.id == id;
+    });
+    if (message == messages.end()) {
+        return false;
+    }
+
+    messages.erase(message);
+    ++messageRevision;
+    const int maxScroll = std::max(0, static_cast<int>(messages.size()) - 1);
+    scrollIndex = std::min(scrollIndex, maxScroll);
+    AssignDroneTargets();
+    return true;
+}
+
+void DroneSwarm::SetLiveDraft(std::string text) {
+    text = UppercaseAscii(std::move(text));
+    if (displayText == text) {
+        return;
+    }
+    displayText = std::move(text);
+    scrollIndex = 0;
     AssignDroneTargets();
 }
 
-void DroneSwarm::ProcessBackspace() {
-    if (!displayText.empty()) {
-        displayText.pop_back();
-        scrollIndex = 0; // Instantly scroll down to live view
-        AssignDroneTargets();
+// Legacy Raylib keyboard entry points remain thin adapters over the same
+// draft/message source. The ImGui composer is the active UI path.
+void DroneSwarm::ProcessTyping(const int key) {
+    if (key < 32 || key > 125) {
+        return;
     }
+    std::string updatedDraft = displayText;
+    updatedDraft.push_back(static_cast<char>(key));
+    SetLiveDraft(std::move(updatedDraft));
+}
+
+void DroneSwarm::ProcessBackspace() {
+    if (displayText.empty()) {
+        return;
+    }
+    std::string updatedDraft = displayText;
+    updatedDraft.pop_back();
+    SetLiveDraft(std::move(updatedDraft));
 }
 
 void DroneSwarm::ProcessEnter() {
-    if (!displayText.empty() && displayText.find_first_not_of(' ') != std::string::npos) {
-        rawTextHistory.push_back(displayText);
-        displayText = "";
-        scrollIndex = 0; // Ensure sending a message also snaps to the bottom
-        AssignDroneTargets();
-    }
+    const message_ticker::UserId authorId = users.empty() ? 0 : users.front().id;
+    AppendMessage(authorId, displayText, static_cast<std::int64_t>(GetTime() * 1000.0));
 }
 
 // ================= Data Loading & Wrap Logic =================
@@ -477,12 +577,14 @@ std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
         if (!currentLine.empty()) wrappedLines.push_back(currentLine);
     };
 
-    // Safely apply scroll offset to history
-    int startIdx = std::max(0, (int)rawTextHistory.size() - displayMaxLines - scrollIndex);
-    int endIdx = std::max(0, (int)rawTextHistory.size() - scrollIndex);
+    // The 3D history is derived from the one structured message store.
+    int startIdx = std::max(0, (int)messages.size() - displayMaxLines - scrollIndex);
+    int endIdx = std::max(0, (int)messages.size() - scrollIndex);
 
     for (int i = startIdx; i < endIdx; i++) {
-        wrapString(rawTextHistory[i]);
+        // The drone font is uppercase; preserve the original message text in
+        // the source store and only transform this derived display view.
+        wrapString(UppercaseAscii(messages[i].text));
     }
 
     // FIX: Always reserve a dedicated line for the live typing buffer, even if empty
@@ -497,12 +599,12 @@ std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
 }
 
 void DroneSwarm::ScrollUp() {
-    if (rawTextHistory.empty()) return;
+    if (messages.empty()) return;
 
     scrollIndex++;
 
     // Cap the scroll index so the oldest message never leaves the screen
-    int maxScroll = (int)rawTextHistory.size() - 1;
+    int maxScroll = (int)messages.size() - 1;
     if (scrollIndex > maxScroll) {
         scrollIndex = maxScroll;
     }

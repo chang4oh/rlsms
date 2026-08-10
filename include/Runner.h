@@ -4,6 +4,12 @@
 #include "rlights.h"
 #include "MyCamera.h"
 #include "DroneSwarm.h"
+#include "MessageTicker.h"
+
+#include <optional>
+#include <string>
+
+struct ImFont;
 
 class Runner {
 private:
@@ -44,15 +50,27 @@ private:
     Model groundModel{};
     Model moonModel{};
 
-    bool toggleCursor;  // tab to hide cursor
-    bool toggleWrite; // F1 key
     bool boxSelected; // Tracks UI selection state
+
+    // Dear ImGui ticker state persists across frames. It is a cache/view over
+    // DroneSwarm's message store, never another message store.
+    message_ticker::TickerState tickerState;
+    message_ticker::TickerBuildConfig tickerBuildConfig;
+    message_ticker::TickerMotion tickerMotion;
+    message_ticker::UserId activeUserId = 1;
+    std::optional<message_ticker::UserId> historyFilterUserId;
+    std::string composeBuffer;
+    ImFont* tickerFont = nullptr;
+    float tickerFontSize = 16.0f;
+    int tickerLineCount = 3;
+    static constexpr double kTypingHoldSeconds = 0.9;
 
     void Initialize();  // initialize objects and variables
     void Update();  // key press or any update
     void Draw();    // draw shapes
     void Shutdown();    // deinitialize
     void HUD(); // displays data to screen
+    void DrawMessageTickerPanel();
 
 public:
     Runner();
