@@ -425,21 +425,27 @@ void Runner::Update() {
         if (swarm.SetTickerReelView(tickerState)) {
             tickerState.tickAccumulatorSeconds = 0.0;
         }
-    } else if (swarm.IsDisplayLooping() && swarm.IsTickerFormationComplete() &&
+    } else if ((swarm.IsDisplayLooping() || swarm.HasPendingTypingColumns()) &&
                !tickerMotion.paused && tickerMotion.tickIntervalSeconds > 0.0) {
-        // The dwell starts only after both the lit columns and the queued
-        // drones are seated.  A tick moves native physical CSV columns, not
-        // whole character stations, from right to left.
+        // This is deliberately cadence-driven, not formation-completion-driven:
+        // a new column can enter the right edge while the outgoing left column
+        // is still flying back to the queue.  A tick moves native physical CSV
+        // columns, not whole character stations, from right to left.
         tickerState.tickAccumulatorSeconds += std::min(
             static_cast<double>(GetFrameTime()),
             tickerMotion.tickIntervalSeconds);
         if (tickerState.tickAccumulatorSeconds >= tickerMotion.tickIntervalSeconds) {
             tickerState.tickAccumulatorSeconds = 0.0;
-            swarm.AdvanceDisplayLoop(std::max<std::size_t>(1, tickerMotion.charactersPerTick));
+            const std::size_t columns = std::max<std::size_t>(1, tickerMotion.charactersPerTick);
+            if (swarm.IsDisplayLooping()) {
+                swarm.AdvanceDisplayLoop(columns);
+            } else {
+                swarm.AdvanceTypingDisplay(columns);
+            }
         }
     } else {
-        // Typing owns the display immediately; a flying/paused formation does
-        // not accrue hidden scroll time that would skip a visible column.
+        // A paused display or a draft with no newly typed columns does not
+        // accrue hidden scroll time that would skip a visible column.
         tickerState.tickAccumulatorSeconds = 0.0;
     }
 
@@ -514,6 +520,77 @@ void Runner::DrawMessageTickerPanel() {
             "%s: queue -> right edge -> left edge -> queue",
             swarm.IsTypingDisplayActive() ? "Typing live" : "Looping");
 
+        if (ImGui::CollapsingHeader("Spacing", ImGuiTreeNodeFlags_DefaultOpen)) {
+            int wordGapColumns = swarm.GetWordGapColumns();
+            if (ImGui::SliderInt("Word gap (physical columns)", &wordGapColumns, 1, 16)) {
+                swarm.SetWordGapColumns(wordGapColumns);
+            }
+            ImGui::TextDisabled("Blank seven-high columns between words. Larger values give words more room.");
+
+            int messageGap = static_cast<int>(tickerBuildConfig.gapCharacters);
+            if (ImGui::SliderInt("Gap between messages", &messageGap, 1, 24)) {
+                tickerBuildConfig.gapCharacters = static_cast<std::size_t>(messageGap);
+            }
+            ImGui::TextDisabled("Each message-gap unit uses the word-gap setting above.");
+        }
+
+        if (ImGui::CollapsingHeader("Users", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::PushItemWidth(-150.0f * imguiScale);
+            ImGui::InputText(
+                "New user",
+                &newUserName,
+                ImGuiInputTextFlags_CallbackCharFilter,
+                FilterTickerCharacter);
+            ImGui::PopItemWidth();
+            ImGui::SameLine();
+            ImGui::ColorEdit4("New user color", newUserColor, ImGuiColorEditFlags_NoInputs);
+            if (ImGui::Button("Add user")) {
+                const message_ticker::UserId added = swarm.AddUser(newUserName, ToRgba8(newUserColor));
+                if (added != 0) {
+                    newUserName.clear();
+                    activeUserId = added;
+                }
+            }
+
+            message_ticker::UserId removeUserRequested = 0;
+            for (const auto& user : swarm.GetUsers()) {
+                if (!user.active) {
+                    continue;
+                }
+
+                const float userColor[] = {
+                    static_cast<float>(user.color.r) / 255.0f,
+                    static_cast<float>(user.color.g) / 255.0f,
+                    static_cast<float>(user.color.b) / 255.0f,
+                    static_cast<float>(user.color.a) / 255.0f,
+                };
+                float editedColor[] = {userColor[0], userColor[1], userColor[2], userColor[3]};
+                ImGui::PushID(static_cast<int>(user.id));
+                ImGui::PushStyleColor(ImGuiCol_Text, message_ticker::ToImGuiColor(user.color));
+                ImGui::TextUnformatted(user.displayName.c_str());
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+                if (ImGui::ColorEdit4("Color", editedColor, ImGuiColorEditFlags_NoInputs)) {
+                    swarm.UpsertUser({user.id, user.displayName, ToRgba8(editedColor), true});
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Remove")) {
+                    removeUserRequested = user.id;
+                }
+                ImGui::PopID();
+            }
+
+            ImGui::TextDisabled("Removing a user keeps their existing messages in the loop history.");
+            if (removeUserRequested != 0 && swarm.RemoveUser(removeUserRequested)) {
+                message_ticker::ClearTypingFor(tickerState.typingPresence, removeUserRequested);
+                if (activeUserId == removeUserRequested) {
+                    activeUserId = 0;
+                    composeBuffer.clear();
+                }
+                RefreshTypingPresence();
+            }
+        }
+
         ImGui::Separator();
         ImGui::TextUnformatted("Compose");
         const auto& compactUsers = swarm.GetUsers();
@@ -579,11 +656,12 @@ void Runner::DrawMessageTickerPanel() {
 
         if (ImGui::CollapsingHeader("Playback & safety")) {
             int idleMilliseconds = static_cast<int>(typingIdleSeconds * 1000.0);
-            if (ImGui::SliderInt("Idle handoff (ms)", &idleMilliseconds, 500, 10000)) {
+            if (ImGui::SliderInt("Start scrolling after typing stops (ms)", &idleMilliseconds, 500, 10000)) {
                 typingIdleSeconds = static_cast<double>(idleMilliseconds) / 1000.0;
             }
+            ImGui::TextDisabled("The live text stays on display for this pause, then begins moving left in the loop.");
             int tickMilliseconds = static_cast<int>(tickerMotion.tickIntervalSeconds * 1000.0);
-            if (ImGui::SliderInt("Column interval (ms)", &tickMilliseconds, 100, 3000)) {
+            if (ImGui::SliderInt("Loop step (ms)", &tickMilliseconds, 50, 2000)) {
                 tickerMotion.tickIntervalSeconds = static_cast<double>(tickMilliseconds) / 1000.0;
             }
             int columnsPerMove = static_cast<int>(tickerMotion.charactersPerTick);
@@ -1161,20 +1239,20 @@ void Runner::HUD()
     const char* flagText = TextFormat("Mode : %s", swarm.isSwarmActive ? "" : "Warning: drones are grounded (F5)");
     if (!swarm.isSwarmActive) {
         DrawText(flagText, (GetScreenWidth() - MeasureText(flagText, FONT_NORMAL)) / 2,
-    (int)(GetScreenHeight() * 0.5f + FONT_NORMAL + FONT_NORMAL), FONT_NORMAL, RED);
+    (int)(GetScreenHeight() * 0.6f + FONT_NORMAL + FONT_NORMAL), FONT_NORMAL, RED);
     }
 
     const char* modeText = writeMode
                                ? "Write mode : cursor visible / camera paused"
                                : "Camera mode : cursor hidden / camera active";
     DrawText(modeText, (GetScreenWidth() - MeasureText(modeText, FONT_NORMAL)) / 2,
-        (int)(GetScreenHeight() * 0.5f + FONT_NORMAL), FONT_NORMAL, writeMode ? GREEN : WHITE);
+        (int)(GetScreenHeight() * 0.6f + FONT_NORMAL), FONT_NORMAL, writeMode ? GREEN : WHITE);
 
     const char* displayTextStr = swarm.IsTypingDisplayActive()
                                      ? "Display : live typing (physical-column queue)"
                                      : "Display : right-to-left column loop (returns to queue)";
     DrawText(displayTextStr, (GetScreenWidth() - MeasureText(displayTextStr, FONT_NORMAL)) / 2,
-        (int)(GetScreenHeight() * 0.5f), FONT_NORMAL, GREEN);
+        (int)(GetScreenHeight() * 0.6f), FONT_NORMAL, GREEN);
 
     // if (boxSelected) {
     //     DrawText("BOX SELECTED", (WINDOW_WIDTH - MeasureText("BOX SELECTED", FONT_NORMAL)) / 2,

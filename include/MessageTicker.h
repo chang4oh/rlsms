@@ -97,10 +97,11 @@ struct TickerBuildKey {
 };
 
 struct TickerMotion {
-    // A physical drone formation advances one character at a time by default.
-    // Runner additionally waits for the whole formation before this timer runs.
+    // A physical drone formation advances native CSV columns at a fixed
+    // cadence. The runner intentionally does not wait for departing drones to
+    // settle in the queue before the next column enters.
     std::size_t charactersPerTick = 1;
-    double tickIntervalSeconds = 0.500;
+    double tickIntervalSeconds = 0.250;
     bool paused = false;
 };
 

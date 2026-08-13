@@ -154,6 +154,10 @@ private:
     int glyphSlotColumns = 1;
     int fontRows = 7;
     int maxGlyphDrones = 1;
+    // A literal space in a message becomes this many blank physical CSV
+    // columns. It is an operator setting rather than a fixed font detail so
+    // word separation can be adjusted without changing the source CSV.
+    int wordGapColumns = 2;
 
     // Capacity is intentionally planned from the CSV average, not the most
     // expensive complete character.  Exact per-column demand is still used
@@ -177,8 +181,10 @@ private:
     std::vector<ActiveDisplayColumn> activeDisplayColumns;
     std::deque<int> queuedDroneIndices;
     std::size_t nextLoopColumn = 0;
+    // While a user is still typing, this is the next physical source column
+    // that will enter at the display's right edge.
+    std::size_t nextTypingColumn = 0;
     std::size_t handoffColumnsRemaining = 0;
-    std::vector<std::size_t> nextLoopColumnByLine;
     std::vector<PendingGlyphAdmission> pendingGlyphAdmissions;
     QueuePlaybackMode queuePlaybackMode = QueuePlaybackMode::Looping;
     bool queueDisplayInitialized = false;
@@ -220,6 +226,12 @@ private:
         bool repeatSource,
         std::size_t firstSourceColumn = 0,
         bool preserveQueueOrder = false);
+    bool AdvanceDisplayColumns(
+        const std::vector<DisplayColumnTemplate>& source,
+        std::size_t& sourceCursor,
+        std::size_t columns,
+        bool consumeDraftHandoff,
+        bool repeatSource = true);
     void AssignQueueDisplayTargets(const Matrix& transform);
     Vector3 GetQueueLocalPosition(std::size_t queueIndex) const;
     Vector3 GetDisplayColumnLocalPosition(int line, int column, int row) const;
@@ -257,6 +269,7 @@ public:
     void AdjustDisplayWidth(int amount);
     void AdjustDisplayLines(int amount);
     void SetTickerGeometry(int physicalColumnsPerLine, int lineCount);
+    void SetWordGapColumns(int columns);
     void SetDisplayMaxWidth(int width);
     void SetDisplayMaxLines(int lines);
     void SetDisplayGridVisible(bool visible);
@@ -303,8 +316,15 @@ public:
     // Move physical CSV columns from right to left.  Returns false while a
     // live draft owns the display or there is no initialized queue formation.
     bool AdvanceDisplayLoop(std::size_t columns = 1);
+    // While typing, feed the next not-yet-shown CSV columns in from the right
+    // edge. Existing text keeps moving left along the same display path.
+    bool AdvanceTypingDisplay(std::size_t columns = 1);
     bool IsDisplayLooping() const { return queuePlaybackMode == QueuePlaybackMode::Looping; }
     bool IsTypingDisplayActive() const { return queuePlaybackMode == QueuePlaybackMode::Typing; }
+    bool HasPendingTypingColumns() const {
+        return queuePlaybackMode == QueuePlaybackMode::Typing &&
+               nextTypingColumn < typingTextColumnCount;
+    }
     std::size_t GetTickerViewportCharacterCapacity() const;
     const message_ticker::TickerDisplayFrame& GetTickerDisplayFrame() const { return tickerFrame; }
     void SetTickerShowUserNames(bool show);
@@ -350,13 +370,13 @@ public:
     int GetRequiredDronesForFullGrid() const;
     int GetOptimalDisplayWidthForLines(int lines) const;
     int GetAverageDronesPerColumn() const { return kAverageDronesPerDisplayColumn; }
+    int GetWordGapColumns() const { return wordGapColumns; }
     int GetVisibleDisplayColumnCount() const {
         return std::max(1, tickerColumnCount) * std::max(1, displayMaxLines);
     }
     int GetQueuedDroneCount() const { return static_cast<int>(queuedDroneIndices.size()); }
     int GetActiveDisplayDroneCount() const;
     int GetQueueColumnCount() const;
-    bool IsTickerFormationComplete() const;
     float GetMaximumDroneSpeed() const { return Drone::GetMaximumSpeed(); }
     float GetMinimumPlannedHeight() const;
     float GetMaximumPlannedHeight() const;

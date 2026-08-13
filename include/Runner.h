@@ -80,7 +80,9 @@ private:
     bool showTickerUserNames = false;
     static constexpr float kBaseImGuiFontSize = 13.0f;
     static constexpr float kBaseTickerFontSize = 16.0f;
-    double typingIdleSeconds = 2.5;
+    // A short post-typing pause keeps the text readable without making the
+    // operator wait several seconds before the loop resumes.
+    double typingIdleSeconds = 1.0;
     static constexpr double kTypingDwellSeconds = 1.5;
 
     void Initialize();  // initialize objects and variables
