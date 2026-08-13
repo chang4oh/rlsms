@@ -142,18 +142,48 @@ void Runner::RefreshImGuiScale() {
 }
 
 void Runner::RefreshTypingPresence() {
+    const bool wasTyping = currentTypingPresence.has_value();
     currentTypingPresence = message_ticker::CurrentTypingPresence(
         tickerState.typingPresence,
         GetTime(),
-        kTypingHoldSeconds,
+        typingIdleSeconds,
         kTypingDwellSeconds);
     if (currentTypingPresence.has_value()) {
         swarm.SetLiveDraft(
             currentTypingPresence->userId,
             currentTypingPresence->draft);
-    } else {
-        swarm.SetLiveDraft(0, "");
+    } else if (wasTyping) {
+        // Silence is a handoff, not a clear.  The already-visible text stays
+        // where it is, then circulates left through the physical queue.
+        swarm.BeginDisplayLoop();
     }
+}
+
+void Runner::ApplySharedTickerGeometry() {
+    tickerLineCount = std::clamp(tickerLineCount, 1, 10);
+    // Width is not an operator knob in the queue model: divide the fleet
+    // across the requested number of lines using the CSV-derived planning
+    // cost of roughly three drones per seven-high display column.
+    autoFitTickerWidth = true;
+    tickerViewportColumns = std::clamp(
+        std::max(1, swarm.GetOptimalDisplayWidthForLines(tickerLineCount)),
+        1,
+        180);
+
+    // The ticker cache supplies a flat message source only.  Its legacy
+    // character-cell geometry is deliberately kept minimal; the physical
+    // drone viewport is governed exclusively by native CSV columns above.
+    tickerBuildConfig.geometry = {
+        1,
+        1,
+    };
+    // Author identity stays in the local history; the airborne display uses
+    // all of its physical columns for the message itself.
+    showTickerUserNames = false;
+    tickerBuildConfig.showAuthorNames = false;
+    swarm.SetTickerShowUserNames(false);
+    swarm.SetTickerGeometry(tickerViewportColumns, tickerLineCount);
+    tickerBuildConfig.minimumVisibleCellCount = swarm.GetTickerViewportCharacterCapacity();
 }
 
 void Runner::Initialize() {
@@ -282,9 +312,10 @@ void Runner::Initialize() {
     swarm.InitializeGraphics(shader, gridSpacing, droneRadius, slices);
     swarm.LoadFontData("drone_font_clean.csv");
     swarm.CreateDrones(10, 10);
-    // One CSV-column geometry drives the ImGui ticker, the cached reel's
-    // conservative padding, the physical display raster, and the F6 grid.
-    swarm.SetTickerGeometry(tickerViewportColumns, tickerLineCount);
+    // The physical-column queue drives the airborne display and F6 grid.
+    // Auto-fit uses the CSV-derived three-drone planning average and the
+    // default fleet size before the first ticker source is bound.
+    ApplySharedTickerGeometry();
     // This project previously had no user model. These profiles use its
     // existing HUD colors and are the only user presentation source for the
     // ticker and message log.
@@ -368,8 +399,6 @@ void Runner::Update() {
         if (IsKeyDown(KEY_PERIOD)) swarm.AdjustLightSpread(rotationStep);
         if (IsKeyDown(KEY_COMMA))  swarm.AdjustLightSpread(-rotationStep);
 
-        if (IsKeyPressed(KEY_RIGHT_BRACKET)) tickerViewportColumns += 5;
-        if (IsKeyPressed(KEY_LEFT_BRACKET)) tickerViewportColumns = std::max(10, tickerViewportColumns - 5);
         if (IsKeyPressed(KEY_EQUAL)) swarm.AdjustDroneCount(1);
         if (IsKeyPressed(KEY_MINUS)) swarm.AdjustDroneCount(-1);
         if (IsKeyPressed(KEY_P)) ++tickerLineCount;
@@ -383,16 +412,8 @@ void Runner::Update() {
     RefreshTypingPresence();
 
     // Rebuilding compares a plain key and is cheap on ordinary frames. The
-    // physical display's possible cell count participates in the padding
-    // invariant, even though its CSV widths differ from ImGui's monospace UI.
-    tickerViewportColumns = std::clamp(tickerViewportColumns, 10, 180);
-    tickerLineCount = std::clamp(tickerLineCount, 1, 10);
-    swarm.SetTickerGeometry(tickerViewportColumns, tickerLineCount);
-    tickerBuildConfig.geometry = {
-        static_cast<std::size_t>(tickerViewportColumns),
-        static_cast<std::size_t>(tickerLineCount),
-    };
-    tickerBuildConfig.minimumVisibleCellCount = swarm.GetTickerViewportCharacterCapacity();
+    // physical display and ImGui ticker receive the same logical geometry.
+    ApplySharedTickerGeometry();
     const bool tickerRebuilt = message_ticker::EnsureTickerReel(
         tickerState,
         swarm.GetMessages(),
@@ -404,20 +425,21 @@ void Runner::Update() {
         if (swarm.SetTickerReelView(tickerState)) {
             tickerState.tickAccumulatorSeconds = 0.0;
         }
-    } else if (swarm.IsTickerFormationComplete()) {
-        // A formation must be completely seated before its dwell timer runs.
-        // Clamp a recovered frame so a stall cannot skip unseen characters.
-        const std::size_t tickerOffsetBeforeAdvance = tickerState.offset;
-        const double deltaSeconds = std::min(
+    } else if (swarm.IsDisplayLooping() && swarm.IsTickerFormationComplete() &&
+               !tickerMotion.paused && tickerMotion.tickIntervalSeconds > 0.0) {
+        // The dwell starts only after both the lit columns and the queued
+        // drones are seated.  A tick moves native physical CSV columns, not
+        // whole character stations, from right to left.
+        tickerState.tickAccumulatorSeconds += std::min(
             static_cast<double>(GetFrameTime()),
-            std::max(0.0, tickerMotion.tickIntervalSeconds));
-        message_ticker::AdvanceTicker(tickerState, deltaSeconds, tickerMotion);
-        if (tickerState.offset != tickerOffsetBeforeAdvance && swarm.SetTickerReelView(tickerState)) {
+            tickerMotion.tickIntervalSeconds);
+        if (tickerState.tickAccumulatorSeconds >= tickerMotion.tickIntervalSeconds) {
             tickerState.tickAccumulatorSeconds = 0.0;
+            swarm.AdvanceDisplayLoop(std::max<std::size_t>(1, tickerMotion.charactersPerTick));
         }
     } else {
-        // Wait for a full formation, then give that visible frame its entire
-        // configured dwell instead of accumulating time while it flies.
+        // Typing owns the display immediately; a flying/paused formation does
+        // not accrue hidden scroll time that would skip a visible column.
         tickerState.tickAccumulatorSeconds = 0.0;
     }
 
@@ -443,11 +465,206 @@ void Runner::DrawMessageTickerPanel() {
     ImGui::SetNextWindowSize(ImVec2(panelWidth, 0.0f), ImGuiCond_FirstUseEver);
 
     const ImGuiWindowFlags windowFlags = writeMode ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoInputs;
-    if (!ImGui::Begin("Message ticker", nullptr, windowFlags)) {
+    if (!ImGui::Begin("Drone display", nullptr, windowFlags)) {
         ImGui::End();
         return;
     }
 
+    // The old panel exposed character stations, source filters, gap cells,
+    // and per-character pool diagnostics.  None of those matches the new
+    // physical-column queue, so the operator-facing UI is intentionally much
+    // smaller: type, choose lines, and see the calculated fleet capacity.
+    {
+        if (!writeMode) {
+            ImGui::TextDisabled("Camera mode - press F1 to enter write mode.");
+            ImGui::Separator();
+        }
+
+        ImGui::TextUnformatted("Drone display");
+        if (ImGui::SmallButton("Lines -")) {
+            tickerLineCount = std::max(1, tickerLineCount - 1);
+            ApplySharedTickerGeometry();
+        }
+        ImGui::SameLine();
+        ImGui::Text("%d line%s", tickerLineCount, tickerLineCount == 1 ? "" : "s");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Lines +")) {
+            tickerLineCount = std::min(10, tickerLineCount + 1);
+            ApplySharedTickerGeometry();
+        }
+
+        int droneCount = swarm.GetTotalDrones();
+        if (ImGui::SliderInt("Drones", &droneCount, 1, 2500)) {
+            swarm.SetDroneCount(droneCount);
+            ApplySharedTickerGeometry();
+        }
+        const int calculatedColumns = swarm.GetOptimalDisplayWidthForLines(tickerLineCount);
+        ImGui::TextDisabled(
+            "Up to %d display column%s per line | %d drones/column planning cost",
+            calculatedColumns,
+            calculatedColumns == 1 ? "" : "s",
+            swarm.GetAverageDronesPerColumn());
+        ImGui::TextDisabled(
+            "%d active display drones | %d queued in %d seven-high columns",
+            swarm.GetActiveDisplayDroneCount(),
+            swarm.GetQueuedDroneCount(),
+            swarm.GetQueueColumnCount());
+        ImGui::TextDisabled("Dense glyphs reserve complete letters; unused capacity stays queued.");
+        ImGui::TextDisabled(
+            "%s: queue -> right edge -> left edge -> queue",
+            swarm.IsTypingDisplayActive() ? "Typing live" : "Looping");
+
+        ImGui::Separator();
+        ImGui::TextUnformatted("Compose");
+        const auto& compactUsers = swarm.GetUsers();
+        const message_ticker::UserProfile* compactSelected = FindUser(compactUsers, activeUserId);
+        if (!IsActiveUser(compactSelected)) {
+            const auto firstActive = std::find_if(compactUsers.begin(), compactUsers.end(), [](const auto& user) {
+                return user.active;
+            });
+            activeUserId = firstActive == compactUsers.end() ? 0 : firstActive->id;
+            compactSelected = FindUser(compactUsers, activeUserId);
+        }
+        const bool canCompose = IsActiveUser(compactSelected);
+        if (ImGui::BeginCombo("Author", canCompose ? compactSelected->displayName.c_str() : "No active user")) {
+            for (const auto& user : compactUsers) {
+                if (!user.active) {
+                    continue;
+                }
+                const bool selected = user.id == activeUserId;
+                ImGui::PushID(static_cast<int>(user.id));
+                ImGui::PushStyleColor(ImGuiCol_Text, message_ticker::ToImGuiColor(user.color));
+                if (ImGui::Selectable(user.displayName.c_str(), selected)) {
+                    activeUserId = user.id;
+                    composeBuffer.clear();
+                }
+                ImGui::PopStyleColor();
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+
+        ImGui::BeginDisabled(!canCompose);
+        ImGui::PushItemWidth(-70.0f * imguiScale);
+        const bool submitted = ImGui::InputText(
+            "##compose-message",
+            &composeBuffer,
+            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCharFilter,
+            FilterTickerCharacter);
+        const bool draftChanged = ImGui::IsItemEdited();
+        ImGui::PopItemWidth();
+        ImGui::SameLine();
+        const bool sendClicked = ImGui::Button("Send");
+        ImGui::EndDisabled();
+
+        if (canCompose && draftChanged) {
+            message_ticker::NoteTyping(tickerState.typingPresence, activeUserId, composeBuffer, GetTime());
+            RefreshTypingPresence();
+        }
+        if (canCompose && (submitted || sendClicked)) {
+            const std::string submittedText = composeBuffer;
+            // Snapshot the live physical columns before storing/clearing the
+            // input. The queue then moves that exact on-screen text left.
+            swarm.BeginDisplayLoop();
+            if (swarm.AppendMessage(activeUserId, submittedText, CurrentUnixMilliseconds()) != 0) {
+                composeBuffer.clear();
+                message_ticker::ClearTypingFor(tickerState.typingPresence, activeUserId);
+                message_ticker::ClearTypingFor(tickerState, activeUserId);
+                RefreshTypingPresence();
+            } else {
+                // An empty/invalid submission remains a live draft.
+                swarm.SetLiveDraft(activeUserId, submittedText);
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Playback & safety")) {
+            int idleMilliseconds = static_cast<int>(typingIdleSeconds * 1000.0);
+            if (ImGui::SliderInt("Idle handoff (ms)", &idleMilliseconds, 500, 10000)) {
+                typingIdleSeconds = static_cast<double>(idleMilliseconds) / 1000.0;
+            }
+            int tickMilliseconds = static_cast<int>(tickerMotion.tickIntervalSeconds * 1000.0);
+            if (ImGui::SliderInt("Column interval (ms)", &tickMilliseconds, 100, 3000)) {
+                tickerMotion.tickIntervalSeconds = static_cast<double>(tickMilliseconds) / 1000.0;
+            }
+            int columnsPerMove = static_cast<int>(tickerMotion.charactersPerTick);
+            if (ImGui::SliderInt("Columns per move", &columnsPerMove, 1, 6)) {
+                tickerMotion.charactersPerTick = static_cast<std::size_t>(columnsPerMove);
+            }
+            ImGui::Checkbox("Pause loop", &tickerMotion.paused);
+            bool showDisplayGrid = swarm.IsDisplayGridVisible();
+            if (ImGui::Checkbox("Show physical grid (F6)", &showDisplayGrid)) {
+                swarm.SetDisplayGridVisible(showDisplayGrid);
+            }
+            if (swarm.HasProximityViolations()) {
+                ImGui::TextColored(
+                    ImVec4(1.0f, 0.25f, 0.25f, 1.0f),
+                    "Proximity: %d violation(s), closest %.2f m",
+                    swarm.GetProximityViolationCount(),
+                    swarm.GetMinPairwiseDistance());
+            } else if (swarm.GetMinPairwiseDistance() >= 0.0f) {
+                ImGui::TextColored(
+                    ImVec4(0.25f, 1.0f, 0.35f, 1.0f),
+                    "Proximity: OK, closest %.2f m",
+                    swarm.GetMinPairwiseDistance());
+            } else {
+                ImGui::TextDisabled("Proximity: n/a while grounded");
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Messages in loop")) {
+            tickerBuildConfig.selection.mode = message_ticker::TickerMode::Global;
+            int messageCount = static_cast<int>(tickerBuildConfig.selection.globalCount);
+            if (ImGui::SliderInt("Recent messages", &messageCount, 1, 12)) {
+                tickerBuildConfig.selection.globalCount = static_cast<std::size_t>(messageCount);
+            }
+            ImGui::TextDisabled("Names stay in history so display columns are reserved for text.");
+            message_ticker::MessageId deleteRequested = 0;
+            if (ImGui::BeginChild(
+                    "QueueMessageHistory",
+                    ImVec2(0.0f, 110.0f * imguiScale),
+                    ImGuiChildFlags_Borders,
+                    ImGuiWindowFlags_AlwaysVerticalScrollbar)) {
+                for (auto message = swarm.GetMessages().rbegin(); message != swarm.GetMessages().rend(); ++message) {
+                    const message_ticker::UserProfile* user = FindUser(compactUsers, message->authorId);
+                    const ImVec4 color = user != nullptr
+                                             ? message_ticker::ToImGuiColor(user->color)
+                                             : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+                    ImGui::PushID(static_cast<int>(message->id));
+                    ImGui::TextColored(color, "%s", message->text.c_str());
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Delete")) {
+                        deleteRequested = message->id;
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndChild();
+            }
+            if (deleteRequested != 0) {
+                swarm.DeleteMessage(deleteRequested);
+            }
+        }
+
+        ApplySharedTickerGeometry();
+        tickerBuildConfig.showAuthorNames = false;
+        tickerBuildConfig.minimumVisibleCellCount = swarm.GetTickerViewportCharacterCapacity();
+        message_ticker::EnsureTickerReel(
+            tickerState,
+            swarm.GetMessages(),
+            swarm.GetUsers(),
+            swarm.GetMessageRevision(),
+            swarm.GetUserPresentationRevision(),
+            tickerBuildConfig);
+        if (swarm.SetTickerReelView(tickerState)) {
+            tickerState.tickAccumulatorSeconds = 0.0;
+        }
+
+        ImGui::End();
+        return;
+    }
+
+// Retired station-based ticker controls. The compact panel above is the sole
+// operator UI for the physical-column queue.
+#if 0
     if (!writeMode) {
         ImGui::TextDisabled("Camera mode - press F1 to enter write mode.");
         ImGui::Separator();
@@ -568,7 +785,18 @@ void Runner::DrawMessageTickerPanel() {
         tickerBuildConfig.gapCharacters = static_cast<std::size_t>(gapCharacters);
     }
     bool tickerGeometryChanged = false;
-    if (ImGui::SliderInt("Ticker width (CSV columns)", &tickerViewportColumns, 10, 180)) {
+    if (ImGui::Checkbox("Auto-fit width to drone count", &autoFitTickerWidth)) {
+        tickerGeometryChanged = true;
+    }
+    if (autoFitTickerWidth) {
+        ImGui::TextDisabled(
+            "Ticker width: %d character station(s) per line (auto)",
+            swarm.GetOptimalDisplayWidthForLines(tickerLineCount));
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Fit now")) {
+            tickerGeometryChanged = true;
+        }
+    } else if (ImGui::SliderInt("Ticker width (character stations)", &tickerViewportColumns, 1, 180)) {
         const float revisedTickerWidth =
             characterWidth * static_cast<float>(tickerViewportColumns) + style.WindowPadding.x * 4.0f;
         ImGui::SetWindowSize(ImVec2(
@@ -579,12 +807,11 @@ void Runner::DrawMessageTickerPanel() {
     if (ImGui::SliderInt("Ticker lines", &tickerLineCount, 1, 10)) {
         tickerGeometryChanged = true;
     }
+    if (ImGui::Checkbox("Show user names in ticker", &showTickerUserNames)) {
+        tickerGeometryChanged = true;
+    }
     if (tickerGeometryChanged) {
-        swarm.SetTickerGeometry(tickerViewportColumns, tickerLineCount);
-        tickerBuildConfig.geometry = {
-            static_cast<std::size_t>(tickerViewportColumns),
-            static_cast<std::size_t>(tickerLineCount),
-        };
+        ApplySharedTickerGeometry();
     }
     ImGui::Checkbox("Pause ticker", &tickerMotion.paused);
 
@@ -593,24 +820,32 @@ void Runner::DrawMessageTickerPanel() {
     int droneCount = swarm.GetTotalDrones();
     if (ImGui::SliderInt("Drone count", &droneCount, 1, 2500)) {
         swarm.SetDroneCount(droneCount);
+        ApplySharedTickerGeometry();
     }
     bool showDisplayGrid = swarm.IsDisplayGridVisible();
     if (ImGui::Checkbox("Show display grid (F6)", &showDisplayGrid)) {
         swarm.SetDisplayGridVisible(showDisplayGrid);
     }
+    const int requestedStations = swarm.GetTickerColumns() * swarm.GetDisplayMaxLines();
     ImGui::TextDisabled(
-        "Staged pixels: %d/%d",
-        swarm.GetStagedDisplayPixelCount(),
-        swarm.GetRequiredDronesForFullGrid());
+        "Ready character stations: %d/%d | densest glyph needs %d drones",
+        swarm.GetReadyCharacterSlotCount(),
+        requestedStations,
+        swarm.GetDronesPerCharacterSlot());
     ImGui::TextDisabled(
-        "Ready CSV columns: %d/%d | max glyph station: %d x %d = %d drones",
-        swarm.GetStagedDisplayColumns(),
+        "Physical F6 grid: %d CSV columns | max station: %d x %d",
         swarm.GetDisplayMaxWidth(),
         swarm.GetGlyphStationColumns(),
-        swarm.GetFontRows(),
-        swarm.GetDronesPerCharacterSlot());
-    if (swarm.GetStagedDisplayColumns() < swarm.GetDisplayMaxWidth()) {
-        ImGui::TextDisabled("Increase Drone count to fill the shared width without partial characters.");
+        swarm.GetFontRows());
+    ImGui::TextDisabled(
+        "Display formation: %d/%d drones in local pools (%d-%d per station; full grid needs %d)",
+        swarm.GetAssignedDisplayDroneCount(),
+        swarm.GetTotalDrones(),
+        swarm.GetSmallestCharacterPoolSize(),
+        swarm.GetLargestCharacterPoolSize(),
+        swarm.GetRequiredDronesForFullGrid());
+    if (swarm.GetReadyCharacterSlotCount() < requestedStations) {
+        ImGui::TextDisabled("Every drone is assigned locally; add drones for more fully dense character stations.");
     }
 
     ImGui::TextUnformatted("Safety");
@@ -743,11 +978,10 @@ void Runner::DrawMessageTickerPanel() {
 
     ImGui::Separator();
     if (tickerFont != nullptr) {
-        tickerBuildConfig.geometry = {
-            static_cast<std::size_t>(std::max(10, tickerViewportColumns)),
-            static_cast<std::size_t>(std::max(1, tickerLineCount)),
-        };
-        swarm.SetTickerGeometry(tickerViewportColumns, tickerLineCount);
+        // Apply changes made by this panel in the same frame so the cached
+        // reel and non-owning physical view can never lag behind the shared
+        // width/line controls.
+        ApplySharedTickerGeometry();
         const message_ticker::ImGuiTickerLayout layout = message_ticker::MeasureMessageTicker(
             tickerFont,
             tickerFontSize,
@@ -769,7 +1003,7 @@ void Runner::DrawMessageTickerPanel() {
             tickerState.tickAccumulatorSeconds = 0.0;
         }
         ImGui::TextDisabled(
-            "Ticker: %zu shared CSV columns, %zu lines",
+            "Ticker: %zu shared character stations, %zu lines",
             layout.geometry.charsPerLine,
             layout.geometry.lineCount);
         message_ticker::DrawMessageTickerFrame(swarm.GetTickerDisplayFrame(), layout);
@@ -778,6 +1012,7 @@ void Runner::DrawMessageTickerPanel() {
     }
 
     ImGui::End();
+#endif
 }
 
 void Runner::Draw() {
@@ -853,8 +1088,8 @@ void Runner::HUD()
         DrawText("Y / H - Move Display (X Axis) forward/backward", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         // DrawText("Z X C V - Move Ground", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("U / J - Move Moon", x, y, FONT_NORMAL, FONT_COLOR); y += line;
-        DrawText("O / P - Decrease / Increase Display Lines", x, y, FONT_NORMAL, GREEN); y += line; // Added new bind
-        DrawText("[ / ] - Decrease / Increase Display Width", x, y, FONT_NORMAL, FONT_COLOR); y += line;
+        DrawText("O / P - Decrease / Increase Display Lines", x, y, FONT_NORMAL, GREEN); y += line;
+        DrawText("Display width is calculated from drone count and lines", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("- / = - Decrease / Increase Drone Count", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText(". / , - Decrease / Increase Light Spread", x, y, FONT_NORMAL, FONT_COLOR); y += line;
         DrawText("Page Up / Down - Scroll Chat History", x, y, FONT_NORMAL, FONT_COLOR); y += line;
@@ -862,7 +1097,14 @@ void Runner::HUD()
     // Swarm Data
     DrawText(TextFormat("Drone Count : %d", swarm.GetTotalDrones()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
     DrawText(TextFormat("Grid        : %d Rows x %d Columns", swarm.GetGridRows(), swarm.GetGridCols()), x, y, FONT_NORMAL, FONT_COLOR); y += line;
-    DrawText(TextFormat("Ticker Grid : %d CSV Columns | %d Lines", swarm.GetDisplayMaxWidth(), swarm.GetDisplayMaxLines()), x, y, FONT_NORMAL, GREEN); y += line;
+    DrawText(
+        TextFormat(
+            "Display Grid : up to %d Physical Columns | %d Lines (%d CSV Columns)",
+            swarm.GetTickerColumns(),
+            swarm.GetDisplayMaxLines(),
+            swarm.GetDisplayMaxWidth()),
+        x, y, FONT_NORMAL, GREEN);
+    y += line;
 
     // Proximity safety check (Skybrush-style real-time proximity warning)
     if (swarm.GetMinPairwiseDistance() < 0.0f) {
@@ -891,11 +1133,11 @@ void Runner::HUD()
     y += line;
     DrawText(
         TextFormat(
-            "Staged      : %d/%d pixels | %d/%d columns",
-            swarm.GetStagedDisplayPixelCount(),
-            swarm.GetRequiredDronesForFullGrid(),
-            swarm.GetStagedDisplayColumns(),
-            swarm.GetDisplayMaxWidth()),
+            "Display     : %d active | %d queued in %d seven-high columns (~%d drones/column)",
+            swarm.GetActiveDisplayDroneCount(),
+            swarm.GetQueuedDroneCount(),
+            swarm.GetQueueColumnCount(),
+            swarm.GetAverageDronesPerColumn()),
         x, y, FONT_NORMAL, GREEN);
     y += line;
 
@@ -928,7 +1170,9 @@ void Runner::HUD()
     DrawText(modeText, (GetScreenWidth() - MeasureText(modeText, FONT_NORMAL)) / 2,
         (int)(GetScreenHeight() * 0.5f + FONT_NORMAL), FONT_NORMAL, writeMode ? GREEN : WHITE);
 
-    const char* displayTextStr = "Display : ticker reel + live typing line (CSV glyph slots)";
+    const char* displayTextStr = swarm.IsTypingDisplayActive()
+                                     ? "Display : live typing (physical-column queue)"
+                                     : "Display : right-to-left column loop (returns to queue)";
     DrawText(displayTextStr, (GetScreenWidth() - MeasureText(displayTextStr, FONT_NORMAL)) / 2,
         (int)(GetScreenHeight() * 0.5f), FONT_NORMAL, GREEN);
 

@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <deque>
 #include <vector>
 #include <string>
 #include <cstdint>
@@ -8,6 +10,7 @@
 #include <unordered_map>
 #include "raylib.h"
 #include "Drone.h"
+#include "DroneDisplayLayout.h"
 #include "MessageTicker.h"
 
 struct FontPixel {
@@ -70,15 +73,52 @@ private:
     };
     using DisplayLine = std::vector<DisplayGlyph>;
 
-    // A permanent display cell has one drone that owns one CSV pixel. Once
-    // staged, ticker changes only toggle its visibility/color; they never
-    // reassign drones between character slots or start another flight.
-    struct DisplayPixelCell {
+    // Retained only for compatibility with the legacy history renderer.  The
+    // active display no longer creates or assigns these character pools.
+    struct CharacterSlot {
         int id = -1;
-        int droneIndex = -1;
         int line = 0;
         int column = 0;
-        int row = 0;
+        std::vector<int> droneIndices;
+    };
+
+    // The physical display is planned in the CSV's native unit: one
+    // seven-high column.  A template contains only the lit rows for one
+    // column; it owns no drone.  Ownership is deliberately transient: a
+    // drone is pulled from the shared queue when a column enters at the
+    // right edge and returns to that queue after it leaves the left edge.
+    struct DisplayColumnTemplate {
+        char character = ' ';
+        Color color{255, 255, 255, 255};
+        bool hasMessageColor = false;
+        std::vector<int> litRows;
+        // All physical CSV columns from one source glyph share this ID.  It
+        // lets the queue reserve enough capacity for a complete glyph so an
+        // exhausted fleet never lights only the middle of a letter.
+        std::size_t glyphId = 0;
+        std::size_t glyphColumnIndex = 0;
+        std::size_t glyphColumnCount = 1;
+    };
+
+    struct ActiveDisplayColumn {
+        DisplayColumnTemplate source;
+        // Indexed by CSV row.  A value of -1 means that row is dark.
+        std::vector<int> dronesByRow;
+        // New arrivals use the shallow behind-the-display staging point;
+        // columns already on the board move directly left on later ticks.
+        bool enteredFromQueue = false;
+    };
+
+    enum class QueuePlaybackMode {
+        Typing,
+        Looping,
+    };
+
+    struct PendingGlyphAdmission {
+        std::size_t glyphId = 0;
+        std::size_t remainingDrones = 0;
+        std::size_t remainingColumns = 0;
+        bool admitted = false;
     };
 
     // This is a non-owning view of Runner's cached ticker reel. It is not a
@@ -101,22 +141,49 @@ private:
     std::uint64_t nextMessageSequence = 1;
 
     // The live draft is temporary presentation state, never a second message
-    // list. It occupies a dedicated physical ticker line while active.
+    // list.  It can use the whole physical display while the user types.
     std::optional<message_ticker::UserId> liveDraftAuthorId;
+    bool showUserNamesInDisplay = false;
 
-    // The shared ticker width is measured in CSV columns so ImGui and the
-    // physical display use the same width/line settings. Glyph advances are
-    // still variable inside that common canvas.
-    int tickerColumnCount = 35;
+    // Width is measured directly in native seven-high CSV columns per line.
+    int tickerColumnCount = 1;
 
-    // CSV metrics used to make a static, fully provisioned pixel raster.
-    // `glyphSlotColumns` is the widest advance (including separator), while
-    // `fontRows` is derived from the CSV rather than assumed in layout code.
+    // CSV metrics used to build exact physical columns.  `glyphSlotColumns`
+    // remains available to the legacy grid diagnostics; `fontRows` comes
+    // from the CSV rather than being assumed by the layout code.
     int glyphSlotColumns = 1;
     int fontRows = 7;
+    int maxGlyphDrones = 1;
 
-    std::vector<DisplayPixelCell> displayPixelCells;
-    int stagedDisplayColumns = 0;
+    // Capacity is intentionally planned from the CSV average, not the most
+    // expensive complete character.  Exact per-column demand is still used
+    // when assigning a frame, so a dense column is never drawn partially.
+    static constexpr int kAverageDronesPerDisplayColumn =
+        static_cast<int>(drone_display::kAverageDronesPerDisplayColumn);
+    static constexpr int kQueueColumnHeight =
+        static_cast<int>(drone_display::kDronesPerQueueColumn);
+
+    // This replaces the former permanent character-pool system.  The queue
+    // front is immediately behind the display's right edge; its tail extends
+    // leftward in seven-high columns.  Every drone is either in this queue or
+    // assigned to one of `activeDisplayColumns`.
+    std::vector<DisplayColumnTemplate> loopColumnStream;
+    std::vector<DisplayColumnTemplate> typingColumnStream;
+    std::size_t typingTextColumnCount = 0;
+    // A submitted draft gets a complete pass through the queue before a
+    // freshly rebuilt message reel is allowed to replace its right-edge
+    // source.  This preserves text longer than the visible display.
+    std::vector<DisplayColumnTemplate> deferredLoopColumnStream;
+    std::vector<ActiveDisplayColumn> activeDisplayColumns;
+    std::deque<int> queuedDroneIndices;
+    std::size_t nextLoopColumn = 0;
+    std::size_t handoffColumnsRemaining = 0;
+    std::vector<std::size_t> nextLoopColumnByLine;
+    std::vector<PendingGlyphAdmission> pendingGlyphAdmissions;
+    QueuePlaybackMode queuePlaybackMode = QueuePlaybackMode::Looping;
+    bool queueDisplayInitialized = false;
+
+    std::vector<CharacterSlot> characterSlots;
     message_ticker::TickerDisplayFrame tickerFrame;
 
     // Rendering Data
@@ -124,22 +191,47 @@ private:
     Texture2D droneTexture;
     Material droneMaterial;
 
-    int displayMaxLines = gridHeight;    // Replaces the hardcoded 5
-    int displayMaxWidth = gridWidth;   // Replaces the hardcoded 80
+    int displayMaxLines = 1;
+    int displayMaxWidth = 1;
     int scrollIndex = 0;
 
     std::vector<std::string> ParseCSVLine(const std::string& line);
     std::vector<std::string> GetWrappedDisplayLines();
     std::vector<DisplayLine> GetHistoryDisplayLines();
     int GetGlyphAdvance(char character) const;
-    void RebuildDisplayPixelCells();
+    void RebuildCharacterSlots();
     void RefreshTickerFrame();
-    void StageDisplayPixelCells(const Matrix& transform);
-    void ApplyTickerFrameToDisplayCells();
+    DisplayColumnTemplate MakeBlankDisplayColumn() const;
+    std::vector<DisplayColumnTemplate> BuildPhysicalColumns(
+        std::span<const message_ticker::ReelCell> cells) const;
+    std::vector<DisplayColumnTemplate> BuildPhysicalColumns(
+        std::string_view text,
+        Color color,
+        bool hasMessageColor) const;
+    ActiveDisplayColumn TakeQueueColumn(const DisplayColumnTemplate& source);
+    ActiveDisplayColumn TakeIncomingDisplayColumn(
+        const std::vector<DisplayColumnTemplate>& source,
+        std::size_t sourceIndex,
+        int line);
+    std::size_t GetReservedGlyphDroneCount() const;
+    void ReleaseActiveDisplayColumnsToQueue();
+    void SeedQueueDisplay(
+        const std::vector<DisplayColumnTemplate>& source,
+        bool repeatSource,
+        std::size_t firstSourceColumn = 0,
+        bool preserveQueueOrder = false);
+    void AssignQueueDisplayTargets(const Matrix& transform);
+    Vector3 GetQueueLocalPosition(std::size_t queueIndex) const;
+    Vector3 GetDisplayColumnLocalPosition(int line, int column, int row) const;
+    Vector3 GetDisplayColumnStagingLocalPosition(int line, int column, int row) const;
     void AssignTickerDroneTargets(const Matrix& transform);
     void AssignHistoryDroneTargets(const Matrix& transform);
-    Vector3 GetDisplayPixelLocalPosition(const DisplayPixelCell& cell, float localDepth) const;
-    bool HasDisplayCell(int line, int column, int row) const;
+    Vector3 GetSlotParkingLocalPosition(
+        const CharacterSlot& slot,
+        const message_ticker::TickerFrameCell* frameCell,
+        int droneInSlot) const;
+    Vector3 GetSlotStagingLocalPosition(const Vector3& targetLocal, int droneInSlot) const;
+    const message_ticker::TickerFrameCell* FindTickerFrameCell(const CharacterSlot& slot) const;
 
 public:
     DroneSwarm(int gridGroundSize, float gridSpacing);
@@ -164,7 +256,7 @@ public:
     void ScrollDown();
     void AdjustDisplayWidth(int amount);
     void AdjustDisplayLines(int amount);
-    void SetTickerGeometry(int columnCount, int lineCount);
+    void SetTickerGeometry(int physicalColumnsPerLine, int lineCount);
     void SetDisplayMaxWidth(int width);
     void SetDisplayMaxLines(int lines);
     void SetDisplayGridVisible(bool visible);
@@ -205,8 +297,18 @@ public:
     // The CSV glyph map and current display transform remain responsible for
     // character width, positioning and drone assignment.
     bool SetTickerReelView(const message_ticker::TickerState& state);
+    // Preserve the currently visible typing frame, then circulate it left
+    // through the display.  Enter and an idle timeout both use this handoff.
+    void BeginDisplayLoop();
+    // Move physical CSV columns from right to left.  Returns false while a
+    // live draft owns the display or there is no initialized queue formation.
+    bool AdvanceDisplayLoop(std::size_t columns = 1);
+    bool IsDisplayLooping() const { return queuePlaybackMode == QueuePlaybackMode::Looping; }
+    bool IsTypingDisplayActive() const { return queuePlaybackMode == QueuePlaybackMode::Typing; }
     std::size_t GetTickerViewportCharacterCapacity() const;
     const message_ticker::TickerDisplayFrame& GetTickerDisplayFrame() const { return tickerFrame; }
+    void SetTickerShowUserNames(bool show);
+    bool IsTickerShowingUserNames() const { return showUserNamesInDisplay; }
 
     bool displayToggle = false;
     bool isSwarmActive;
@@ -225,14 +327,35 @@ public:
     Vector3 GetDisplayOffset() const { return displayOffset; }
     Vector3 GetDisplayRotation() const { return displayRotation; }
     int GetDisplayMaxLines() const { return displayMaxLines; }
+    // Physical seven-high columns per line.  This is calculated from the
+    // available drone count at ~3 drones per column and the selected lines.
+    int GetTickerColumns() const { return tickerColumnCount; }
+    // Physical CSV columns used by the F6 grid.
     int GetDisplayMaxWidth() const { return displayMaxWidth; }
-    int GetStagedDisplayColumns() const { return stagedDisplayColumns; }
-    int GetStagedDisplayPixelCount() const { return static_cast<int>(displayPixelCells.size()); }
+    // Compatibility name for older HUD code; a ready unit is now one
+    // physical CSV column, not a permanently owned character station.
+    int GetReadyCharacterSlotCount() const { return static_cast<int>(activeDisplayColumns.size()); }
+    // Retained diagnostics for the older history renderer; the active queue
+    // instead reports GetActiveDisplayDroneCount and GetQueuedDroneCount.
+    int GetAssignedDisplayDroneCount() const { return totalDrones; }
+    int GetCharacterPoolDroneCount() const;
+    int GetSupportDroneCount() const { return std::max(0, totalDrones - GetCharacterPoolDroneCount()); }
     int GetGlyphStationColumns() const { return glyphSlotColumns; }
     int GetFontRows() const { return fontRows; }
-    int GetDronesPerCharacterSlot() const { return fontRows * glyphSlotColumns; }
+    // Legacy diagnostic: the densest glyph's total lit pixels.
+    int GetDronesPerCharacterSlot() const { return maxGlyphDrones; }
+    int GetSmallestCharacterPoolSize() const;
+    int GetLargestCharacterPoolSize() const;
     int GetSlotsPerLine() const;
     int GetRequiredDronesForFullGrid() const;
+    int GetOptimalDisplayWidthForLines(int lines) const;
+    int GetAverageDronesPerColumn() const { return kAverageDronesPerDisplayColumn; }
+    int GetVisibleDisplayColumnCount() const {
+        return std::max(1, tickerColumnCount) * std::max(1, displayMaxLines);
+    }
+    int GetQueuedDroneCount() const { return static_cast<int>(queuedDroneIndices.size()); }
+    int GetActiveDisplayDroneCount() const;
+    int GetQueueColumnCount() const;
     bool IsTickerFormationComplete() const;
     float GetMaximumDroneSpeed() const { return Drone::GetMaximumSpeed(); }
     float GetMinimumPlannedHeight() const;

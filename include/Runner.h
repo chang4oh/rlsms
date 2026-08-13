@@ -71,11 +71,16 @@ private:
     float tickerFontSize = 16.0f;
     float imguiScale = 1.0f;
     float imguiFontAtlasScale = 1.0f;
-    int tickerViewportColumns = 30;
-    int tickerLineCount = 3;
+    // The physical display is sized in native seven-high CSV columns.  Its
+    // width is calculated from the three-drones-per-column planning average
+    // and shrinks proportionally when the operator adds display lines.
+    int tickerViewportColumns = 1;
+    int tickerLineCount = 1;
+    bool autoFitTickerWidth = true;
+    bool showTickerUserNames = false;
     static constexpr float kBaseImGuiFontSize = 13.0f;
     static constexpr float kBaseTickerFontSize = 16.0f;
-    static constexpr double kTypingHoldSeconds = 2.5;
+    double typingIdleSeconds = 2.5;
     static constexpr double kTypingDwellSeconds = 1.5;
 
     void Initialize();  // initialize objects and variables
@@ -88,6 +93,7 @@ private:
     float GetMaximumImGuiScale() const;
     void RefreshImGuiScale();
     void RefreshTypingPresence();
+    void ApplySharedTickerGeometry();
 
 public:
     Runner();

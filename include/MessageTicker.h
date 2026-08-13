@@ -75,6 +75,11 @@ struct TickerBuildConfig {
     TickerSelection selection;
     std::size_t gapCharacters = 8;
     ReelGeometry geometry{};
+    // Presentation-only switch for the ticker and physical drone display.
+    // The message store and the ordinary history UI always retain author
+    // information; this merely avoids spending scarce character stations on
+    // names unless the operator asks to show them.
+    bool showAuthorNames = false;
     // A second renderer can have a different physical viewport from ImGui.
     // This extends the strict blank-padding invariant to its largest possible
     // window without changing the ImGui line layout.
@@ -115,7 +120,10 @@ struct TickerReel {
 struct TickerFrameCell {
     ReelCell cell{};
     int line = 0;            // Top-to-bottom display line.
-    int column = 0;          // CSV/display column at which this glyph begins.
+    int column = 0;          // Logical character-station column.
+    // Physical CSV column. This is packed per line from the glyph's real
+    // width, so adjacent characters have exactly one blank CSV column.
+    int physicalColumn = 0;
     int advanceColumns = 1;  // Its CSV advance, including its trailing space.
     bool isTypingPreview = false;
 };
@@ -172,7 +180,8 @@ std::vector<MessageRef> SelectMessagesForTicker(
 TickerBuildConfig CanonicalizeBuildConfig(TickerBuildConfig config);
 
 // Builds the flat sequence of colored characters once per cache invalidation.
-// Each selected message becomes "AUTHOR: text" plus blank gap cells.
+// Each selected message becomes either "text" or "AUTHOR: text", followed
+// by blank gap cells.
 //
 // HARD INVARIANT: `cells.size()` is strictly greater than the visible cell
 // count. Padding is blank only - message cells are never repeated. Therefore
@@ -183,7 +192,8 @@ TickerReel BuildTickerReel(
     const ReelGeometry& geometry,
     std::size_t gapCharacters,
     std::string_view emptyStateText = "Waiting for messages...",
-    std::size_t minimumVisibleCellCount = 0);
+    std::size_t minimumVisibleCellCount = 0,
+    bool showAuthorNames = true);
 
 // Compare the plain build key and rebuild only when a real source/config/
 // geometry change happened. Rebuilding retains the old offset modulo the new

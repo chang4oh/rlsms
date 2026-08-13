@@ -9,7 +9,8 @@
 namespace message_ticker {
 
 // Measured from an explicitly supplied monospace font. `geometry` is the
-// shared CSV-column width and line count used by both ImGui and the drones.
+// shared character-station width and line count used by both ImGui and the
+// drones. The drone grid derives its physical CSV size from this layout.
 struct ImGuiTickerLayout {
     ReelGeometry geometry{};
     ImFont* font = nullptr;

@@ -62,6 +62,7 @@ add_library(rlImGui STATIC
         ${imgui_SOURCE_DIR}/imgui_tables.cpp
         ${imgui_SOURCE_DIR}/imgui_widgets.cpp
         ${imgui_SOURCE_DIR}/imgui_demo.cpp
+        ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
 )
 
 target_include_directories(rlImGui PUBLIC
@@ -70,6 +71,15 @@ target_include_directories(rlImGui PUBLIC
 )
 
 target_link_libraries(rlImGui PUBLIC raylib)
+
+# The ticker's data/cache layer stays independent of both Raylib and ImGui so
+# it can be tested without opening a window.
+add_library(message_ticker_core STATIC
+        src/MessageTicker.cpp
+        src/DroneDisplayLayout.cpp
+)
+target_include_directories(message_ticker_core PUBLIC include)
+target_compile_features(message_ticker_core PUBLIC cxx_std_23)
 
 # -----------------------------
 # Create a reusable setup function
@@ -151,6 +161,7 @@ add_executable(
         src/MyCamera.cpp
         src/Drone.cpp
         src/DroneSwarm.cpp
+        src/MessageTickerImGui.cpp
 )
 
 
@@ -159,6 +170,35 @@ add_executable(
 # - include directories
 # - copy resources
 setup_raylib_target(rlsms)
+target_link_libraries(rlsms PRIVATE message_ticker_core)
+
+include(CTest)
+if (BUILD_TESTING)
+    add_executable(message_ticker_tests
+            tests/MessageTickerTests.cpp
+    )
+    target_link_libraries(message_ticker_tests PRIVATE message_ticker_core)
+    add_test(NAME message_ticker_tests COMMAND message_ticker_tests)
+
+    add_executable(drone_display_layout_tests
+            tests/DroneDisplayLayoutTests.cpp
+    )
+    target_link_libraries(drone_display_layout_tests PRIVATE message_ticker_core)
+    add_test(NAME drone_display_layout_tests COMMAND drone_display_layout_tests)
+
+    add_executable(drone_queue_tests
+            tests/DroneQueueTests.cpp
+            src/Drone.cpp
+            src/DroneSwarm.cpp
+    )
+    target_include_directories(drone_queue_tests PRIVATE include resources/shaders)
+    target_link_libraries(drone_queue_tests PRIVATE message_ticker_core raylib)
+    add_test(NAME drone_queue_tests COMMAND drone_queue_tests)
+endif()
+
+
+
+
 
 
 
@@ -176,3 +216,11 @@ add_executable(
 # Same setup as the main program.
 # No need to rewrite all the commands.
 setup_raylib_target(rlsms2)
+
+# copy the resources beside the executable
+# another option would be to directly place resource to debug
+add_custom_command(TARGET rlsms2 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/Test"
+        "$<TARGET_FILE_DIR:rlsms2>/Test"
+)

@@ -149,6 +149,17 @@ void TestReelInvariantAndCache() {
     CHECK(state.reelRevision == firstReelRevision + 1);
     config.geometry.lineCount = 3;
     CHECK(message_ticker::EnsureTickerReel(state, messages, users, 2, 1, config));
+
+    // The ticker can conserve character stations by omitting author names,
+    // without changing the underlying message or ordinary history data.
+    CHECK(!config.showAuthorNames);
+    CHECK(CountSubstring(ReelText(state.reel), "ADA:") == 0);
+    CHECK(CountSubstring(ReelText(state.reel), "hello") == 1);
+    config.showAuthorNames = true;
+    CHECK(message_ticker::EnsureTickerReel(state, messages, users, 2, 1, config));
+    CHECK(CountSubstring(ReelText(state.reel), "ADA: hello") == 1);
+    config.showAuthorNames = false;
+    CHECK(message_ticker::EnsureTickerReel(state, messages, users, 2, 1, config));
 }
 
 void TestFrameRateIndependentTimingAndTyping() {

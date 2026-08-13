@@ -170,7 +170,8 @@ TickerReel BuildTickerReel(
     const ReelGeometry& geometry,
     const std::size_t gapCharacters,
     const std::string_view emptyStateText,
-    const std::size_t minimumVisibleCellCount) {
+    const std::size_t minimumVisibleCellCount,
+    const bool showAuthorNames) {
     const ReelGeometry normalizedGeometry{
         std::max<std::size_t>(1, geometry.charsPerLine),
         std::max<std::size_t>(1, geometry.lineCount),
@@ -190,8 +191,10 @@ TickerReel BuildTickerReel(
         const Rgba8 color = user != nullptr ? user->color : Rgba8{};
         const bool hasColor = user != nullptr;
 
-        AppendText(reel.cells, author, color, hasColor);
-        AppendText(reel.cells, ": ", color, hasColor);
+        if (showAuthorNames) {
+            AppendText(reel.cells, author, color, hasColor);
+            AppendText(reel.cells, ": ", color, hasColor);
+        }
         AppendText(reel.cells, message.text, color, hasColor);
         reel.cells.insert(reel.cells.end(), gap, ReelCell{});
     }
@@ -233,7 +236,8 @@ bool EnsureTickerReel(
         config.geometry,
         config.gapCharacters,
         "Waiting for messages...",
-        config.minimumVisibleCellCount);
+        config.minimumVisibleCellCount,
+        config.showAuthorNames);
     state.offset = state.reel.cells.empty() ? 0 : state.offset % state.reel.cells.size();
     ++state.reelRevision;
     state.builtFor = key;

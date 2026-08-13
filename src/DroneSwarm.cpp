@@ -1,6 +1,7 @@
 #include "DroneSwarm.h"
 #include "raymath.h"
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -14,6 +15,9 @@
 // ("last") line in the wrapped-lines list, which sits flush with no line
 // below it to separate from.
 static constexpr float kLineGapSpacing = 2.0f;
+// Launch one ground-grid row at a time. This is intentionally long enough to
+// be visible rather than the old near-simultaneous 0.02 second stagger.
+static constexpr float kTakeoffRowStaggerSeconds = 0.35f;
 
 namespace {
 
@@ -134,7 +138,7 @@ void DroneSwarm::CreateDrones(int rows, int cols) {
         // A short stagger avoids a single take-off burst without adding the
         // multi-second delay that previously left the ticker waiting long
         // after its configured interval.
-        float rowDelay = r * 0.02f;
+        float rowDelay = r * kTakeoffRowStaggerSeconds;
 
         for (int c = 0; c < cols; c++) {
             float homeX = c * spacing - halfWidth;
@@ -144,7 +148,7 @@ void DroneSwarm::CreateDrones(int rows, int cols) {
             drones.emplace_back(Vector3{ homeX, homeY, homeZ }, rowDelay);
         }
     }
-    RebuildDisplayPixelCells();
+    RebuildCharacterSlots();
 }
 
 void DroneSwarm::SetDroneCount(int count) {
@@ -160,7 +164,7 @@ void DroneSwarm::SetDroneCount(int count) {
     const float halfWidth = (cols - 1) * spacing * 0.5f;
     const float halfDepth = (rows - 1) * spacing * 0.5f;
     for (int row = 0; row < rows && static_cast<int>(drones.size()) < count; ++row) {
-        const float rowDelay = row * 0.02f;
+        const float rowDelay = row * kTakeoffRowStaggerSeconds;
         for (int col = 0; col < cols && static_cast<int>(drones.size()) < count; ++col) {
             const Vector3 home{
                 col * spacing - halfWidth,
@@ -170,7 +174,7 @@ void DroneSwarm::SetDroneCount(int count) {
             drones.emplace_back(home, rowDelay);
         }
     }
-    RebuildDisplayPixelCells();
+    RebuildCharacterSlots();
     AssignDroneTargets();
 }
 
@@ -182,11 +186,10 @@ Matrix DroneSwarm::GetDisplayTransform() const {
 
 void DroneSwarm::AssignDroneTargets() {
     const Matrix transform = GetDisplayTransform();
-    if (tickerDrivesDisplay) {
-        AssignTickerDroneTargets(transform);
-        return;
-    }
-    AssignHistoryDroneTargets(transform);
+    // There is one display path now.  Before the first message reel binds it
+    // simply seeds an all-dark queue; legacy message-history placement never
+    // gets a chance to assign a competing formation.
+    AssignTickerDroneTargets(transform);
 }
 
 void DroneSwarm::AssignHistoryDroneTargets(const Matrix& transform) {
@@ -345,17 +348,21 @@ void DroneSwarm::ValidateSwarm() {
 
 void DroneSwarm::DrawDrones() {
     std::unordered_map<std::uint32_t, std::vector<Matrix>> displayTransformsByColor;
-    std::vector<Matrix> groundTransforms;
+    std::vector<Matrix> formingNeutralTransforms;
+    std::vector<Matrix> parkedNeutralTransforms;
 
-    groundTransforms.reserve(drones.size());
+    formingNeutralTransforms.reserve(drones.size());
+    parkedNeutralTransforms.reserve(drones.size());
 
     const float seatedThreshold = 0.2f;
 
-    // Track which character IDs are 100% seated
+    // Each active ID now identifies one physical display column.  A column
+    // lights only after all of its own drones have reached that column, so a
+    // partially arrived glyph never flashes ahead of the queue.
     std::unordered_map<int, bool> charIsSeated;
 
     if (isSwarmActive) {
-        // Step A: Assume all active character IDs are fully seated
+        // Step A: assume all active display-column IDs are fully seated.
         for (int i = 0; i < activeDroneCount; i++) {
             int id = drones[i].GetCharID();
             if (id != -1 && charIsSeated.find(id) == charIsSeated.end()) {
@@ -363,7 +370,7 @@ void DroneSwarm::DrawDrones() {
             }
         }
 
-        // Step B: If ANY drone in a character is NOT seated, mark that charID false
+        // Step B: if any drone in a column is still moving, keep that column dark.
         for (int i = 0; i < activeDroneCount; i++) {
             int id = drones[i].GetCharID();
             if (id != -1) {
@@ -385,31 +392,53 @@ void DroneSwarm::DrawDrones() {
 
         int id = drones[i].GetCharID();
 
-        // A hidden staged pixel is deliberately not rendered. It remains at
-        // its permanent display coordinate so the next glyph can light it
-        // immediately, without a dark drone filling every blank cell.
-        if (i < activeDroneCount && isSwarmActive && id != -1 && charIsSeated[id] == true) {
+        // Only a complete, fully seated physical column receives its
+        // LED/message color. Every other drone stays visible, but queued and
+        // forming members are darker so they do not fill in the letter shapes
+        // as a noisy dark block.
+        const bool isFrontLed = !drones[i].IsDisplayCell() || drones[i].IsDisplayVisible();
+        const bool litAndSeated =
+            i < activeDroneCount && isSwarmActive && id != -1 && isFrontLed && charIsSeated[id] == true;
+        if (litAndSeated) {
             displayTransformsByColor[PackColor(drones[i].GetDisplayColor())].push_back(finalTransform);
-        } else if (!isSwarmActive || !drones[i].IsDisplayCell()) {
-            groundTransforms.push_back(finalTransform);
+        } else if (drones[i].IsDisplayVisible()) {
+            formingNeutralTransforms.push_back(finalTransform);
+        } else {
+            parkedNeutralTransforms.push_back(finalTransform);
         }
     }
 
-    // Render every completely seated character with the color carried by its
-    // ticker reel cells. A character remains one batch/color so it cannot
-    // visually split while its drones are still moving into position.
+    // The deepest parked layer remains visible only as a very subtle spatial
+    // reference. Draw neutrals before LEDs so a completed character is never
+    // visually washed out by a later neutral batch.
+    if (!parkedNeutralTransforms.empty()) {
+        // Visible enough to show the support formation, but still below
+        // Raylib's DARKGRAY so it never competes with a completed LED glyph.
+        droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = {68, 71, 77, 255};
+        DrawMeshInstanced(
+            droneMesh,
+            droneMaterial,
+            parkedNeutralTransforms.data(),
+            static_cast<int>(parkedNeutralTransforms.size()));
+    }
+    if (!formingNeutralTransforms.empty()) {
+        droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = {88, 92, 101, 255};
+        DrawMeshInstanced(
+            droneMesh,
+            droneMaterial,
+            formingNeutralTransforms.data(),
+            static_cast<int>(formingNeutralTransforms.size()));
+    }
+
+    // Render every completely seated display column last with the color
+    // carried by its source cells.  Columns stay neutral while they travel
+    // and lit while they occupy the display plane.
     for (const auto& [packedColor, transforms] : displayTransformsByColor) {
         if (transforms.empty()) {
             continue;
         }
         droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = UnpackColor(packedColor);
         DrawMeshInstanced(droneMesh, droneMaterial, transforms.data(), static_cast<int>(transforms.size()));
-    }
-
-    // Render moving/ground/unassigned base color
-    if (!groundTransforms.empty()) {
-        droneMaterial.maps[MATERIAL_MAP_DIFFUSE].color = droneColor;
-        DrawMeshInstanced(droneMesh, droneMaterial, groundTransforms.data(), (int)groundTransforms.size());
     }
 }
 
@@ -569,7 +598,12 @@ message_ticker::MessageId DroneSwarm::AppendMessage(
     displayText.clear();
     liveDraftAuthorId.reset();
     scrollIndex = 0;
-    AssignDroneTargets();
+    // Do not clear or reseed the visible typing formation here.  Enter is a
+    // handoff: Runner calls BeginDisplayLoop so the exact on-screen draft
+    // keeps moving left before the rebuilt message reel feeds the right edge.
+    if (queuePlaybackMode != QueuePlaybackMode::Typing) {
+        AssignDroneTargets();
+    }
     return id;
 }
 
@@ -614,16 +648,68 @@ void DroneSwarm::SetLiveDraft(std::string text) {
 
 void DroneSwarm::SetLiveDraft(const message_ticker::UserId authorId, std::string text) {
     text = UppercaseAscii(std::move(text));
-    const std::optional<message_ticker::UserId> nextAuthor = !text.empty() && authorId != 0
+    // An empty buffer can still be an actively edited draft.  Only a missing
+    // author means the typing presence itself ended; this prevents Backspace
+    // on the final character from starting the loop before idle/Enter.
+    const std::optional<message_ticker::UserId> nextAuthor = authorId != 0
                                                                  ? std::optional<message_ticker::UserId>(authorId)
                                                                  : std::nullopt;
-    if (displayText == text && liveDraftAuthorId == nextAuthor) {
+    if (displayText == text && liveDraftAuthorId == nextAuthor &&
+        (nextAuthor.has_value() || queuePlaybackMode != QueuePlaybackMode::Typing)) {
         return;
     }
     displayText = std::move(text);
     liveDraftAuthorId = nextAuthor;
     scrollIndex = 0;
-    AssignDroneTargets();
+
+    // An explicit loss of typing presence is a handoff, never an erase.  A
+    // normal empty draft remains in Typing mode and simply leaves the board
+    // dark while the user continues editing.
+    if (!nextAuthor.has_value()) {
+        if (queuePlaybackMode == QueuePlaybackMode::Typing) {
+            BeginDisplayLoop();
+        }
+        return;
+    }
+
+    const auto user = std::find_if(users.begin(), users.end(), [authorId](const auto& profile) {
+        return profile.id == authorId;
+    });
+    const Color color = user == users.end()
+                            ? droneDisplayColor
+                            : Color{user->color.r, user->color.g, user->color.b, user->color.a};
+    const int columnsPerLine = std::max(1, tickerColumnCount);
+    std::vector<DisplayColumnTemplate> typedColumns;
+    if (!displayText.empty()) {
+        typedColumns = BuildPhysicalColumns(displayText, color, user != users.end());
+    }
+    const std::size_t textColumnCount = typedColumns.size();
+    typingTextColumnCount = textColumnCount;
+    // A blank run leaves a comfortable gap after a short draft and gives a
+    // long draft a clear loop point.  It also keeps a zero-length draft as a
+    // valid all-dark typing display.
+    typedColumns.insert(
+        typedColumns.end(),
+        static_cast<std::size_t>(columnsPerLine),
+        MakeBlankDisplayColumn());
+    typingColumnStream = std::move(typedColumns);
+
+    const bool canPreserveQueue = queueDisplayInitialized;
+    if (canPreserveQueue) {
+        ReleaseActiveDisplayColumnsToQueue();
+    }
+    queuePlaybackMode = QueuePlaybackMode::Typing;
+    deferredLoopColumnStream.clear();
+    handoffColumnsRemaining = 0;
+
+    const std::size_t first = textColumnCount > static_cast<std::size_t>(columnsPerLine)
+                                  ? textColumnCount - static_cast<std::size_t>(columnsPerLine)
+                                  : 0;
+    SeedQueueDisplay(typingColumnStream, true, first, canPreserveQueue);
+
+    if (tickerDrivesDisplay) {
+        AssignDroneTargets();
+    }
 }
 
 // Legacy Raylib keyboard entry points remain thin adapters over the same
@@ -648,7 +734,12 @@ void DroneSwarm::ProcessBackspace() {
 
 void DroneSwarm::ProcessEnter() {
     const message_ticker::UserId authorId = users.empty() ? 0 : users.front().id;
-    AppendMessage(authorId, displayText, static_cast<std::int64_t>(GetTime() * 1000.0));
+    const std::string submittedText = displayText;
+    BeginDisplayLoop();
+    if (AppendMessage(authorId, submittedText, static_cast<std::int64_t>(GetTime() * 1000.0)) == 0) {
+        // Invalid/empty submissions should leave the user in typing mode.
+        SetLiveDraft(authorId, submittedText);
+    }
 }
 
 // ================= Data Loading & Wrap Logic =================
@@ -657,10 +748,31 @@ std::vector<std::string> DroneSwarm::ParseCSVLine(const std::string& line) {
     std::vector<std::string> result;
     std::string field;
     bool inQuotes = false;
-    for (char c : line) {
-        if (c == '"') inQuotes = !inQuotes;
-        else if (c == ',' && !inQuotes) { result.push_back(field); field.clear(); }
-        else field += c;
+    for (std::size_t index = 0; index < line.size(); ++index) {
+        const char character = line[index];
+        if (character == '"') {
+            // RFC-style escaped quotes (`""`) matter here because the font
+            // CSV contains a drawable double-quote glyph.  The former toggle
+            // parser lost that glyph even though the input UI permits it.
+            if (inQuotes && index + 1 < line.size() && line[index + 1] == '"') {
+                field.push_back('"');
+                ++index;
+                // The source font contains a tolerated three-quote variant
+                // for the `"` glyph (`"""`). Treat an escaped quote directly
+                // before a delimiter as the end of that field as well as the
+                // normal four-quote RFC form.
+                if (index + 1 >= line.size() || line[index + 1] == ',') {
+                    inQuotes = false;
+                }
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (character == ',' && !inQuotes) {
+            result.push_back(field);
+            field.clear();
+        } else {
+            field.push_back(character);
+        }
     }
     result.push_back(field);
     return result;
@@ -699,7 +811,7 @@ void DroneSwarm::LoadFontData(const std::string& filepath) {
             charWidthMap[pixel.character] = minWidthNeeded;
         }
     }
-    RebuildDisplayPixelCells();
+    RebuildCharacterSlots();
 }
 
 std::vector<std::string> DroneSwarm::GetWrappedDisplayLines() {
@@ -794,11 +906,9 @@ std::vector<DroneSwarm::DisplayLine> DroneSwarm::GetHistoryDisplayLines() {
 }
 
 std::size_t DroneSwarm::GetTickerViewportCharacterCapacity() const {
-    // CSV glyphs have variable advances. Padding for every CSV column is a
-    // deliberately conservative bound: the reel is therefore always longer
-    // than both the shared ImGui and physical drone viewport, even if a line
-    // happens to contain only narrow characters.
-    const std::size_t columns = static_cast<std::size_t>(std::max(1, displayMaxWidth));
+    // The message reel uses this only to add safe blank padding.  The
+    // viewport itself is measured in physical CSV columns across every line.
+    const std::size_t columns = static_cast<std::size_t>(std::max(1, tickerColumnCount));
     const std::size_t lines = static_cast<std::size_t>(std::max(1, displayMaxLines));
     if (columns > std::numeric_limits<std::size_t>::max() / lines) {
         return std::numeric_limits<std::size_t>::max();
@@ -807,70 +917,706 @@ std::size_t DroneSwarm::GetTickerViewportCharacterCapacity() const {
 }
 
 int DroneSwarm::GetSlotsPerLine() const {
-    return std::max(1, displayMaxWidth / std::max(1, glyphSlotColumns));
+    return std::max(1, tickerColumnCount);
+}
+
+int DroneSwarm::GetCharacterPoolDroneCount() const {
+    int count = 0;
+    for (const CharacterSlot& slot : characterSlots) {
+        count += static_cast<int>(slot.droneIndices.size());
+    }
+    return count;
+}
+
+int DroneSwarm::GetSmallestCharacterPoolSize() const {
+    if (characterSlots.empty()) {
+        return 0;
+    }
+    int smallest = std::numeric_limits<int>::max();
+    for (const CharacterSlot& slot : characterSlots) {
+        smallest = std::min(smallest, static_cast<int>(slot.droneIndices.size()));
+    }
+    return smallest;
+}
+
+int DroneSwarm::GetLargestCharacterPoolSize() const {
+    int largest = 0;
+    for (const CharacterSlot& slot : characterSlots) {
+        largest = std::max(largest, static_cast<int>(slot.droneIndices.size()));
+    }
+    return largest;
 }
 
 int DroneSwarm::GetRequiredDronesForFullGrid() const {
-    // One staged drone owns every possible CSV pixel. That includes blank
-    // pixels, which is what lets the next glyph appear immediately by only
-    // changing visibility and color instead of flying a new formation.
     const long long required =
-        static_cast<long long>(std::max(1, displayMaxWidth)) *
+        static_cast<long long>(GetSlotsPerLine()) *
         std::max(1, displayMaxLines) *
-        std::max(1, fontRows);
+        kAverageDronesPerDisplayColumn;
     return required > std::numeric_limits<int>::max()
                ? std::numeric_limits<int>::max()
                : static_cast<int>(required);
 }
 
-int DroneSwarm::GetGlyphAdvance(const char character) const {
-    const char upper = UppercaseAsciiCharacter(character);
-    const auto width = charWidthMap.find(upper);
-    if (width != charWidthMap.end()) {
-        return std::max(1, width->second);
-    }
-    return upper == ' ' ? 1 : std::max(1, glyphSlotColumns);
+int DroneSwarm::GetOptimalDisplayWidthForLines(int lines) const {
+    const drone_display::DroneDisplayLayout layout =
+        drone_display::CalculateDroneDisplayLayout(
+            static_cast<std::size_t>(std::max(0, totalDrones)),
+            static_cast<std::size_t>(std::max(1, lines)));
+    return layout.columnsPerLine > static_cast<std::size_t>(std::numeric_limits<int>::max())
+               ? std::numeric_limits<int>::max()
+               : static_cast<int>(layout.columnsPerLine);
 }
 
-void DroneSwarm::RebuildDisplayPixelCells() {
+int DroneSwarm::GetActiveDisplayDroneCount() const {
+    int count = 0;
+    for (const ActiveDisplayColumn& column : activeDisplayColumns) {
+        for (const int droneIndex : column.dronesByRow) {
+            if (droneIndex >= 0) {
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
+int DroneSwarm::GetQueueColumnCount() const {
+    if (queuedDroneIndices.empty()) {
+        return 0;
+    }
+    const std::size_t height = static_cast<std::size_t>(std::max(1, kQueueColumnHeight));
+    return static_cast<int>((queuedDroneIndices.size() + height - 1) / height);
+}
+
+int DroneSwarm::GetGlyphAdvance(const char character) const {
+    const char upper = UppercaseAsciiCharacter(character);
+    // A visible space is one empty CSV column plus the same one-column
+    // inter-character padding used everywhere else.
+    if (upper == ' ') {
+        return 2;
+    }
+    const auto width = charWidthMap.find(upper);
+    if (width != charWidthMap.end()) {
+        // `charWidthMap` is built as the last occupied column + one padding
+        // column, so this is exactly one vertical grid line of separation.
+        return std::max(2, width->second);
+    }
+    // Unsupported input remains a one-column blank character plus padding.
+    return 2;
+}
+
+void DroneSwarm::RebuildCharacterSlots() {
     glyphSlotColumns = 1;
     fontRows = 7;
+    maxGlyphDrones = 1;
     for (const auto& [character, width] : charWidthMap) {
         (void)character;
         glyphSlotColumns = std::max(glyphSlotColumns, width);
     }
     for (const auto& [character, pixels] : charPixelMap) {
         (void)character;
+        int litPixels = 0;
         for (const FontPixel& pixel : pixels) {
             fontRows = std::max(fontRows, pixel.rowIndex + 1);
+            if (pixel.droneOn) {
+                ++litPixels;
+            }
+        }
+        maxGlyphDrones = std::max(maxGlyphDrones, litPixels);
+    }
+
+    // The replacement model is based on native seven-high CSV columns rather
+    // than reserving a full fixed pool for every character.  A geometry or
+    // fleet-size change restarts one shared FIFO queue; the source remains
+    // the active draft while typing and otherwise comes from the loop reel.
+    displayMaxWidth = std::max(1, tickerColumnCount);
+    characterSlots.clear();
+    queueDisplayInitialized = false;
+    activeDisplayColumns.clear();
+    queuedDroneIndices.clear();
+
+    if (!drones.empty()) {
+        const bool typing = queuePlaybackMode == QueuePlaybackMode::Typing &&
+                            !typingColumnStream.empty();
+        if (typing) {
+            const int columnsPerLine = std::max(1, tickerColumnCount);
+            const std::size_t first = typingTextColumnCount > static_cast<std::size_t>(columnsPerLine)
+                                          ? typingTextColumnCount - static_cast<std::size_t>(columnsPerLine)
+                                          : 0;
+            SeedQueueDisplay(typingColumnStream, true, first);
+            nextLoopColumn = typingColumnStream.empty()
+                                 ? 0
+                                 : (first + static_cast<std::size_t>(columnsPerLine)) % typingColumnStream.size();
+        } else if (!loopColumnStream.empty()) {
+            SeedQueueDisplay(loopColumnStream, true, nextLoopColumn);
+        }
+    }
+    activeDroneCount = totalDrones;
+    return;
+
+// Retired per-character station allocator retained temporarily for reference
+// while the queue model is verified. It is intentionally not compiled or
+// callable from the active display path.
+#if 0
+    // The F6 grid reserves enough physical CSV width for the shared logical
+    // station count. The active text itself is packed more tightly per frame
+    // using each glyph's true advance (see RefreshTickerFrame()).
+    const long long physicalColumns =
+        static_cast<long long>(std::max(1, tickerColumnCount)) * std::max(1, glyphSlotColumns);
+    displayMaxWidth = physicalColumns > std::numeric_limits<int>::max()
+                          ? std::numeric_limits<int>::max()
+                          : static_cast<int>(physicalColumns);
+
+    const int slotsPerLine = GetSlotsPerLine();
+    const long long requestedSlotCount =
+        static_cast<long long>(slotsPerLine) * std::max(1, displayMaxLines);
+    const int fullDensitySlotCount = totalDrones / std::max(1, maxGlyphDrones);
+    // A normal station is always able to form the densest CSV glyph.  If the
+    // whole swarm is smaller than that one glyph, retain one adaptive station
+    // so the smaller glyphs that do fit can still use every drone; a dense
+    // glyph remains blank rather than being drawn partially.
+    int slotCount = std::min(
+        static_cast<int>(std::min<long long>(requestedSlotCount, std::numeric_limits<int>::max())),
+        fullDensitySlotCount);
+    if (slotCount == 0 && totalDrones > 0 && requestedSlotCount > 0) {
+        slotCount = 1;
+    }
+
+    characterSlots.clear();
+    characterSlots.reserve(std::max(0, slotCount));
+    int nextSlot = 0;
+    // Fill by column first, with the final (typing) line first within each
+    // column. A reduced swarm therefore preserves the dedicated live-draft
+    // row before it spends its remaining pools on older ticker rows.
+    for (int column = 0; column < slotsPerLine && nextSlot < slotCount; ++column) {
+        for (int lineOffset = 0;
+             lineOffset < std::max(1, displayMaxLines) && nextSlot < slotCount;
+             ++lineOffset) {
+            const int line = std::max(1, displayMaxLines) - 1 - lineOffset;
+            characterSlots.push_back({
+                nextSlot,
+                line,
+                column,
+                {},
+            });
+            ++nextSlot;
         }
     }
 
-    // Provision complete vertical columns across every configured line. This
-    // is intentionally all-or-nothing per CSV column, so a low drone count
-    // never creates a partially formed character.
-    const int cellsPerColumn = std::max(1, displayMaxLines) * std::max(1, fontRows);
-    stagedDisplayColumns = std::min(
-        std::max(1, displayMaxWidth),
-        totalDrones / std::max(1, cellsPerColumn));
+    // Divide the whole swarm over the drawable stations.  For example, 116
+    // drones and six stations becomes 20,20,19,19,19,19—not six fixed
+    // 19-drone pools plus two unrelated drones.  Every station remains at
+    // least maxGlyphDrones large whenever the requested layout fits.
+    if (characterSlots.empty() || drones.empty()) {
+        activeDroneCount = 0;
+        return;
+    }
+    const int basePoolSize = totalDrones / static_cast<int>(characterSlots.size());
+    const int remainder = totalDrones % static_cast<int>(characterSlots.size());
+    std::vector<int> remainingCapacity(characterSlots.size(), basePoolSize);
+    for (int slotIndex = 0; slotIndex < remainder; ++slotIndex) {
+        ++remainingCapacity[slotIndex];
+    }
 
-    displayPixelCells.clear();
-    displayPixelCells.reserve(stagedDisplayColumns * std::max(1, displayMaxLines) * std::max(1, fontRows));
-    int nextDrone = 0;
-    int nextId = 0;
-    for (int line = 0; line < std::max(1, displayMaxLines); ++line) {
-        for (int column = 0; column < stagedDisplayColumns; ++column) {
-            for (int row = 0; row < std::max(1, fontRows); ++row) {
-                displayPixelCells.push_back({nextId++, nextDrone++, line, column, row});
+    // Membership is chosen globally by proximity, not by source-vector
+    // index.  This prevents a nearby drone sitting unused while a much
+    // farther drone is sent to the same character station.  On a live swarm
+    // use its current target as the stable origin; before takeoff use home.
+    struct PoolCandidate {
+        float distanceSquared = 0.0f;
+        int droneIndex = -1;
+        int slotIndex = -1;
+    };
+    std::vector<PoolCandidate> candidates;
+    candidates.reserve(static_cast<std::size_t>(totalDrones) * characterSlots.size());
+    const Matrix transform = GetDisplayTransform();
+    for (int slotIndex = 0; slotIndex < static_cast<int>(characterSlots.size()); ++slotIndex) {
+        const CharacterSlot& slot = characterSlots[slotIndex];
+        const float lineBaseY = static_cast<float>(displayMaxLines - 1 - slot.line) *
+                                static_cast<float>(fontRows + kLineGapSpacing) * spacing;
+        const Vector3 localStationCenter{
+            (static_cast<float>(slot.column * glyphSlotColumns) +
+             static_cast<float>(std::max(1, glyphSlotColumns - 1)) * 0.5f + 0.5f) * spacing,
+            lineBaseY + static_cast<float>(fontRows) * 0.5f * spacing,
+            0.0f,
+        };
+        const Vector3 stationCenter = Vector3Transform(localStationCenter, transform);
+        for (int droneIndex = 0; droneIndex < totalDrones; ++droneIndex) {
+            const Vector3 origin = isSwarmActive
+                                       ? drones[droneIndex].GetTargetPosition()
+                                       : drones[droneIndex].GetHomePosition();
+            const Vector3 delta = Vector3Subtract(origin, stationCenter);
+            candidates.push_back({Vector3DotProduct(delta, delta), droneIndex, slotIndex});
+        }
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const PoolCandidate& left, const PoolCandidate& right) {
+        if (left.distanceSquared != right.distanceSquared) {
+            return left.distanceSquared < right.distanceSquared;
+        }
+        if (left.droneIndex != right.droneIndex) {
+            return left.droneIndex < right.droneIndex;
+        }
+        return left.slotIndex < right.slotIndex;
+    });
+
+    std::vector<bool> assigned(static_cast<std::size_t>(totalDrones), false);
+    for (const PoolCandidate& candidate : candidates) {
+        if (assigned[candidate.droneIndex] || remainingCapacity[candidate.slotIndex] == 0) {
+            continue;
+        }
+        characterSlots[candidate.slotIndex].droneIndices.push_back(candidate.droneIndex);
+        assigned[candidate.droneIndex] = true;
+        --remainingCapacity[candidate.slotIndex];
+    }
+#ifndef NDEBUG
+    // Keep this ownership guarantee loud in debug builds. It is the rule
+    // that prevents a few untouched ground drones or an accidental shared
+    // pool from quietly returning when this layout evolves.
+    for (const bool wasAssigned : assigned) {
+        assert(wasAssigned);
+    }
+    for (const int capacity : remainingCapacity) {
+        assert(capacity == 0);
+    }
+#endif
+    activeDroneCount = totalDrones;
+#endif
+}
+
+const message_ticker::TickerFrameCell* DroneSwarm::FindTickerFrameCell(const CharacterSlot& slot) const {
+    const auto frameCell = std::find_if(
+        tickerFrame.cells.begin(), tickerFrame.cells.end(), [&slot](const auto& candidate) {
+            return candidate.line == slot.line && candidate.column == slot.column;
+        });
+    return frameCell == tickerFrame.cells.end() ? nullptr : &*frameCell;
+}
+
+Vector3 DroneSwarm::GetSlotParkingLocalPosition(
+    const CharacterSlot& slot,
+    const message_ticker::TickerFrameCell* frameCell,
+    const int droneInSlot) const {
+    // A blank/unsupported station still owns its drones, but keeps them in a
+    // compact lattice directly behind that station—not in a global rear row.
+    // Use the real character width when it exists so a narrow glyph cannot
+    // overlap a following wider glyph's station.
+    const int parkingColumns = frameCell == nullptr
+                                   ? 1
+                                   : std::max(1, frameCell->advanceColumns - 1);
+    const int parkingColumn = droneInSlot % parkingColumns;
+    const int parkingRow = (droneInSlot / parkingColumns) % std::max(1, fontRows);
+    const int depthLayer = droneInSlot / (parkingColumns * std::max(1, fontRows));
+    const float depthSeparation = std::max(2.0f * radius + 0.10f, spacing * 0.55f);
+    const float lineBaseY = static_cast<float>(displayMaxLines - 1 - slot.line) *
+                             static_cast<float>(fontRows + kLineGapSpacing) * spacing;
+    const int baseColumn = frameCell == nullptr
+                               ? slot.column * glyphSlotColumns
+                               : frameCell->physicalColumn;
+    return {
+        (static_cast<float>(baseColumn + parkingColumn) + 0.5f) * spacing,
+        lineBaseY + (static_cast<float>(fontRows - parkingRow) - 0.5f) * spacing,
+        -depthSeparation * static_cast<float>(1 + depthLayer),
+    };
+}
+
+Vector3 DroneSwarm::GetSlotStagingLocalPosition(const Vector3& targetLocal, const int droneInSlot) const {
+    const float depthSeparation = std::max(2.0f * radius + 0.10f, spacing * 0.55f);
+    constexpr int kLocalDepthBands = 4;
+    return {
+        targetLocal.x,
+        targetLocal.y,
+        -depthSeparation * static_cast<float>(1 + (droneInSlot % kLocalDepthBands)),
+    };
+}
+
+DroneSwarm::DisplayColumnTemplate DroneSwarm::MakeBlankDisplayColumn() const {
+    return {' ', droneDisplayColor, false, {}, 0, 0, 1};
+}
+
+std::vector<DroneSwarm::DisplayColumnTemplate> DroneSwarm::BuildPhysicalColumns(
+    const std::span<const message_ticker::ReelCell> cells) const {
+    std::vector<DisplayColumnTemplate> result;
+
+    std::size_t nextGlyphId = 1;
+    for (const message_ticker::ReelCell& cell : cells) {
+        const char character = UppercaseAsciiCharacter(cell.character);
+        const int advance = std::max(1, GetGlyphAdvance(character));
+        const auto pixels = charPixelMap.find(character);
+        const Color color = cell.hasMessageColor
+                                ? Color{cell.color.r, cell.color.g, cell.color.b, cell.color.a}
+                                : droneDisplayColor;
+
+        const std::size_t glyphId = nextGlyphId++;
+        for (int physicalColumn = 0; physicalColumn < advance; ++physicalColumn) {
+            DisplayColumnTemplate column{
+                character,
+                color,
+                cell.hasMessageColor,
+                {},
+                glyphId,
+                static_cast<std::size_t>(physicalColumn),
+                static_cast<std::size_t>(advance),
+            };
+            if (pixels != charPixelMap.end()) {
+                for (const FontPixel& pixel : pixels->second) {
+                    if (pixel.droneOn && pixel.colIndex == physicalColumn &&
+                        pixel.rowIndex >= 0 && pixel.rowIndex < fontRows) {
+                        column.litRows.push_back(pixel.rowIndex);
+                    }
+                }
+                std::sort(column.litRows.begin(), column.litRows.end());
+                column.litRows.erase(
+                    std::unique(column.litRows.begin(), column.litRows.end()),
+                    column.litRows.end());
+            }
+            result.push_back(std::move(column));
+        }
+    }
+
+    if (result.empty()) {
+        result.push_back(MakeBlankDisplayColumn());
+    }
+    return result;
+}
+
+std::vector<DroneSwarm::DisplayColumnTemplate> DroneSwarm::BuildPhysicalColumns(
+    const std::string_view text,
+    const Color color,
+    const bool hasMessageColor) const {
+    std::vector<message_ticker::ReelCell> cells;
+    cells.reserve(text.size());
+    const message_ticker::Rgba8 rgba{color.r, color.g, color.b, color.a};
+    for (const char character : text) {
+        cells.push_back({character, rgba, hasMessageColor});
+    }
+    return BuildPhysicalColumns(std::span<const message_ticker::ReelCell>(cells));
+}
+
+DroneSwarm::ActiveDisplayColumn DroneSwarm::TakeQueueColumn(
+    const DisplayColumnTemplate& source) {
+    ActiveDisplayColumn active;
+    active.source = source;
+    active.dronesByRow.assign(static_cast<std::size_t>(std::max(1, fontRows)), -1);
+    active.enteredFromQueue = false;
+
+    // A planning average makes the board a useful size; this exact check is
+    // the safety valve for individual CSV columns that need more than three
+    // drones.  Leave the whole column blank rather than showing a partial
+    // letter or taking a drone that belongs to another active column.
+    if (source.litRows.size() > queuedDroneIndices.size()) {
+        return active;
+    }
+
+    for (const int row : source.litRows) {
+        if (row < 0 || row >= static_cast<int>(active.dronesByRow.size()) ||
+            queuedDroneIndices.empty()) {
+            continue;
+        }
+        active.dronesByRow[static_cast<std::size_t>(row)] = queuedDroneIndices.front();
+        queuedDroneIndices.pop_front();
+        active.enteredFromQueue = true;
+    }
+    return active;
+}
+
+std::size_t DroneSwarm::GetReservedGlyphDroneCount() const {
+    std::size_t reserved = 0;
+    for (const PendingGlyphAdmission& admission : pendingGlyphAdmissions) {
+        if (admission.admitted) {
+            reserved += admission.remainingDrones;
+        }
+    }
+    return reserved;
+}
+
+DroneSwarm::ActiveDisplayColumn DroneSwarm::TakeIncomingDisplayColumn(
+    const std::vector<DisplayColumnTemplate>& source,
+    const std::size_t sourceIndex,
+    const int line) {
+    if (source.empty()) {
+        return TakeQueueColumn(MakeBlankDisplayColumn());
+    }
+
+    const DisplayColumnTemplate& column = source[sourceIndex % source.size()];
+    if (line < 0) {
+        return TakeQueueColumn(column);
+    }
+    if (pendingGlyphAdmissions.size() <= static_cast<std::size_t>(line)) {
+        pendingGlyphAdmissions.resize(static_cast<std::size_t>(line + 1));
+    }
+    PendingGlyphAdmission& admission = pendingGlyphAdmissions[static_cast<std::size_t>(line)];
+
+    const bool continuesPending = admission.remainingColumns != 0 &&
+                                  admission.glyphId == column.glyphId;
+    if (!continuesPending) {
+        admission = {};
+
+        // Find the still-to-enter suffix of this glyph.  At a normal glyph
+        // boundary that is the complete glyph; at a viewport/cycle boundary
+        // it is the visible suffix, which is the only part that can still
+        // enter from this point onward.
+        std::size_t remainingColumns = 0;
+        std::size_t remainingDemand = 0;
+        if (column.glyphId != 0) {
+            for (std::size_t offset = 0; offset < source.size(); ++offset) {
+                const DisplayColumnTemplate& candidate = source[(sourceIndex + offset) % source.size()];
+                if (candidate.glyphId != column.glyphId) {
+                    break;
+                }
+                ++remainingColumns;
+                remainingDemand += candidate.litRows.size();
+            }
+        }
+
+        admission = {
+            column.glyphId,
+            remainingDemand,
+            std::max<std::size_t>(1, remainingColumns),
+            drone_display::CanReserveCompleteGlyph(
+                queuedDroneIndices.size(),
+                GetReservedGlyphDroneCount(),
+                remainingDemand),
+        };
+    }
+
+    ActiveDisplayColumn active;
+    if (admission.admitted) {
+        active = TakeQueueColumn(column);
+        // Admission reserved the whole remaining glyph before other lines
+        // could spend those drones.  A debug assertion keeps a malformed CSV
+        // from silently turning an admitted glyph into a partial one.
+#ifndef NDEBUG
+        assert(column.litRows.size() <= admission.remainingDrones);
+#endif
+        admission.remainingDrones -= std::min(admission.remainingDrones, column.litRows.size());
+    } else {
+        active = TakeQueueColumn(MakeBlankDisplayColumn());
+        active.source = column;
+    }
+
+    if (admission.remainingColumns > 0) {
+        --admission.remainingColumns;
+    }
+    if (admission.remainingColumns == 0) {
+        admission = {};
+    }
+    return active;
+}
+
+void DroneSwarm::ReleaseActiveDisplayColumnsToQueue() {
+    // Preserve the existing rear-queue order, then append the columns that
+    // were on display from the left edge toward the right.  This is the same
+    // FIFO return direction used by a loop tick, only done as one atomic
+    // rebuild while a live draft changes.
+    for (const ActiveDisplayColumn& active : activeDisplayColumns) {
+        for (const int droneIndex : active.dronesByRow) {
+            if (droneIndex >= 0) {
+                queuedDroneIndices.push_back(droneIndex);
             }
         }
     }
-    activeDroneCount = static_cast<int>(displayPixelCells.size());
+    activeDisplayColumns.clear();
+    pendingGlyphAdmissions.clear();
+}
+
+void DroneSwarm::SeedQueueDisplay(
+    const std::vector<DisplayColumnTemplate>& source,
+    const bool repeatSource,
+    const std::size_t firstSourceColumn,
+    const bool preserveQueueOrder) {
+    const int columnsPerLine = std::max(1, tickerColumnCount);
+    const int lineCount = std::max(1, displayMaxLines);
+    const std::size_t visibleCount = static_cast<std::size_t>(columnsPerLine) * lineCount;
+
+    activeDisplayColumns.clear();
+    activeDisplayColumns.reserve(visibleCount);
+    pendingGlyphAdmissions.assign(static_cast<std::size_t>(lineCount), {});
+    if (!preserveQueueOrder) {
+        queuedDroneIndices.clear();
+        for (int droneIndex = 0; droneIndex < static_cast<int>(drones.size()); ++droneIndex) {
+            queuedDroneIndices.push_back(droneIndex);
+        }
+    }
+
+    for (int line = 0; line < lineCount; ++line) {
+        for (int column = 0; column < columnsPerLine; ++column) {
+            if (!source.empty()) {
+                // Lines are parallel displays, each running the same
+                // right-to-left source from its own cursor.  This prevents a
+                // glyph from being split between two seven-high rows while
+                // still dividing the available fleet width by line count.
+                const std::size_t streamIndex = firstSourceColumn + column;
+                if (repeatSource || streamIndex < source.size()) {
+                    activeDisplayColumns.push_back(
+                        TakeIncomingDisplayColumn(source, streamIndex, line));
+                    continue;
+                }
+            }
+            activeDisplayColumns.push_back(TakeQueueColumn(MakeBlankDisplayColumn()));
+        }
+    }
+
+    if (repeatSource && !source.empty()) {
+        nextLoopColumn = (firstSourceColumn + columnsPerLine) % source.size();
+        nextLoopColumnByLine.resize(static_cast<std::size_t>(lineCount));
+        for (int line = 0; line < lineCount; ++line) {
+            nextLoopColumnByLine[static_cast<std::size_t>(line)] = nextLoopColumn;
+        }
+    } else {
+        nextLoopColumnByLine.clear();
+    }
+    queueDisplayInitialized = true;
+    RefreshTickerFrame();
+}
+
+Vector3 DroneSwarm::GetQueueLocalPosition(const std::size_t queueIndex) const {
+    const std::size_t queueHeight = static_cast<std::size_t>(std::max(1, kQueueColumnHeight));
+    const std::size_t queueColumn = queueIndex / queueHeight;
+    const std::size_t queueRow = queueIndex % queueHeight;
+    const float depth = std::max(2.0f * radius + 0.10f, spacing * 0.75f);
+
+    // Front of queue = display's right edge.  Its tail grows leftward behind
+    // the board, producing the requested right-to-left seven-high line.
+    return {
+        (static_cast<float>(displayMaxWidth) - 0.5f - static_cast<float>(queueColumn)) * spacing,
+        (static_cast<float>(fontRows) - static_cast<float>(queueRow) - 0.5f) * spacing,
+        -depth,
+    };
+}
+
+Vector3 DroneSwarm::GetDisplayColumnLocalPosition(
+    const int line,
+    const int column,
+    const int row) const {
+    const float lineBaseY = static_cast<float>(std::max(1, displayMaxLines) - 1 - line) *
+                            static_cast<float>(fontRows + kLineGapSpacing) * spacing;
+    return {
+        (static_cast<float>(column) + 0.5f) * spacing,
+        lineBaseY + (static_cast<float>(fontRows - row) - 0.5f) * spacing,
+        0.0f,
+    };
+}
+
+Vector3 DroneSwarm::GetDisplayColumnStagingLocalPosition(
+    const int line,
+    const int column,
+    const int row) const {
+    Vector3 staging = GetDisplayColumnLocalPosition(line, column, row);
+    staging.z = -std::max(2.0f * radius + 0.10f, spacing * 0.75f);
+    return staging;
+}
+
+void DroneSwarm::AssignQueueDisplayTargets(const Matrix& transform) {
+    activeDroneCount = static_cast<int>(drones.size());
+    std::vector<bool> assigned(drones.size(), false);
+
+    for (Drone& drone : drones) {
+        drone.SetCharID(-1);
+        drone.SetCharacterSlotId(-1);
+        drone.SetDisplayCell(true);
+        drone.SetDisplayVisible(false);
+        drone.SetDisplayColor(droneColor);
+    }
+
+    const int columnsPerLine = std::max(1, tickerColumnCount);
+    for (int line = 0; line < std::max(1, displayMaxLines); ++line) {
+        for (int column = 0; column < columnsPerLine; ++column) {
+            const std::size_t displayIndex =
+                static_cast<std::size_t>(line) * columnsPerLine + column;
+            if (displayIndex >= activeDisplayColumns.size()) {
+                continue;
+            }
+            const ActiveDisplayColumn& active = activeDisplayColumns[displayIndex];
+            const int columnId = line * columnsPerLine + column;
+            const Color color = active.source.hasMessageColor ? active.source.color : droneDisplayColor;
+
+            for (int row = 0; row < static_cast<int>(active.dronesByRow.size()); ++row) {
+                const int droneIndex = active.dronesByRow[static_cast<std::size_t>(row)];
+                if (droneIndex < 0 || droneIndex >= static_cast<int>(drones.size())) {
+                    continue;
+                }
+#ifndef NDEBUG
+                assert(!assigned[static_cast<std::size_t>(droneIndex)]);
+#endif
+                assigned[static_cast<std::size_t>(droneIndex)] = true;
+                Drone& drone = drones[droneIndex];
+                drone.SetCharacterSlotId(columnId);
+                drone.SetCharID(columnId);
+                drone.SetDisplayVisible(true);
+                drone.SetDisplayColor(color);
+
+                const Vector3 target = Vector3Transform(
+                    GetDisplayColumnLocalPosition(line, column, row), transform);
+                if (isSwarmActive) {
+                    if (active.enteredFromQueue) {
+                        drone.SetFlightPath(
+                            target,
+                            Vector3Transform(
+                                GetDisplayColumnStagingLocalPosition(line, column, row), transform));
+                    } else {
+                        drone.SetTargetPosition(target);
+                    }
+                } else {
+                    drone.SetTargetPosition(drone.GetHomePosition());
+                }
+            }
+        }
+    }
+
+    for (std::size_t queueIndex = 0; queueIndex < queuedDroneIndices.size(); ++queueIndex) {
+        const int droneIndex = queuedDroneIndices[queueIndex];
+        if (droneIndex < 0 || droneIndex >= static_cast<int>(drones.size())) {
+            continue;
+        }
+#ifndef NDEBUG
+        assert(!assigned[static_cast<std::size_t>(droneIndex)]);
+#endif
+        assigned[static_cast<std::size_t>(droneIndex)] = true;
+        Drone& drone = drones[droneIndex];
+        drone.SetCharacterSlotId(-1);
+        drone.SetCharID(-1);
+        drone.SetDisplayVisible(false);
+        drone.SetDisplayColor(droneColor);
+        if (isSwarmActive) {
+            drone.SetTargetPosition(Vector3Transform(GetQueueLocalPosition(queueIndex), transform));
+        } else {
+            drone.SetTargetPosition(drone.GetHomePosition());
+        }
+    }
+
+    // A malformed source must never strand a drone at an obsolete target.
+    for (int droneIndex = 0; droneIndex < static_cast<int>(drones.size()); ++droneIndex) {
+        if (assigned[static_cast<std::size_t>(droneIndex)]) {
+            continue;
+        }
+        assigned[static_cast<std::size_t>(droneIndex)] = true;
+        Drone& drone = drones[droneIndex];
+        drone.SetDisplayCell(false);
+        drone.SetDisplayVisible(false);
+        drone.SetCharID(-1);
+        drone.SetCharacterSlotId(-1);
+        drone.SetDisplayColor(droneColor);
+        drone.SetTargetPosition(drone.GetHomePosition());
+    }
+#ifndef NDEBUG
+    for (const bool isAssigned : assigned) {
+        assert(isAssigned);
+    }
+#endif
 }
 
 void DroneSwarm::RefreshTickerFrame() {
+    // The former ImGui frame represented one whole character per station.
+    // The real display now advances native CSV columns, so exposing that old
+    // character grid would be misleading.  Keep an empty compatibility view
+    // while the panel reports the physical-column queue directly.
     tickerFrame = {};
-    tickerFrame.columnCount = std::max(1, displayMaxWidth);
+    tickerFrame.columnCount = std::max(1, tickerColumnCount);
+    tickerFrame.lineCount = std::max(1, displayMaxLines);
+    return;
+
+// Retired character-station ImGui frame builder.
+#if 0
+    tickerFrame = {};
+    tickerFrame.columnCount = std::max(1, tickerColumnCount);
     tickerFrame.lineCount = std::max(1, displayMaxLines);
 
     std::string draftText;
@@ -884,181 +1630,293 @@ void DroneSwarm::RefreshTickerFrame() {
         const auto user = std::find_if(users.begin(), users.end(), [id = liveDraftAuthorId.value()](const auto& profile) {
             return profile.id == id;
         });
-        const std::string name = user == users.end() ? "UNKNOWN" : UppercaseAscii(user->displayName);
-        draftText = name + ": " + UppercaseAscii(displayText);
+        if (showUserNamesInDisplay) {
+            const std::string name = user == users.end() ? "UNKNOWN" : UppercaseAscii(user->displayName);
+            draftText = name + ": ";
+        }
+        draftText += UppercaseAscii(displayText);
         if (user != users.end()) {
             draftColor = user->color;
         }
     }
 
-    const int messageLineCount = draftText.empty()
-                                     ? tickerFrame.lineCount
-                                     : std::max(0, tickerFrame.lineCount - 1);
-    std::size_t reelIndex = 0;
-    for (int line = 0; line < messageLineCount && tickerDrivesDisplay && !tickerCells.empty(); ++line) {
-        int column = 0;
-        while (column < tickerFrame.columnCount) {
-            const message_ticker::ReelCell& cell = tickerCells[(tickerOffset + reelIndex) % tickerCells.size()];
-            const int advance = std::min(tickerFrame.columnCount, GetGlyphAdvance(cell.character));
-            if (column + advance > tickerFrame.columnCount) {
-                break;
-            }
-            tickerFrame.cells.push_back({cell, line, column, advance, false});
-            column += advance;
-            ++reelIndex;
+    // A pool is a complete character station. When the available drone count
+    // cannot fill a rectangular requested grid, use every real station in a
+    // stable visual order and leave the unsupported screen position blank in
+    // both the 3-D display and ImGui. That is far preferable to showing a
+    // partial glyph or silently borrowing drones from another station.
+    std::vector<const CharacterSlot*> orderedSlots;
+    orderedSlots.reserve(characterSlots.size());
+    for (const CharacterSlot& slot : characterSlots) {
+        orderedSlots.push_back(&slot);
+    }
+    std::sort(orderedSlots.begin(), orderedSlots.end(), [](const CharacterSlot* left, const CharacterSlot* right) {
+        if (left->line != right->line) {
+            return left->line < right->line;
         }
+        return left->column < right->column;
+    });
+
+    const int typingLine = tickerFrame.lineCount - 1;
+    std::vector<int> physicalColumnCursor(static_cast<std::size_t>(tickerFrame.lineCount), 0);
+    const auto appendPackedFrameCell = [this, &physicalColumnCursor](
+                                           const CharacterSlot& slot,
+                                           const message_ticker::ReelCell& cell,
+                                           const bool isTypingPreview) {
+        const int advance = GetGlyphAdvance(cell.character);
+        int& physicalColumn = physicalColumnCursor[static_cast<std::size_t>(slot.line)];
+        tickerFrame.cells.push_back({
+            cell,
+            slot.line,
+            slot.column,
+            physicalColumn,
+            advance,
+            isTypingPreview,
+        });
+        physicalColumn += advance;
+    };
+
+    std::size_t reelIndex = 0;
+    for (const CharacterSlot* slot : orderedSlots) {
+        if (!draftText.empty() && slot->line == typingLine) {
+            continue;
+        }
+        if (!tickerDrivesDisplay || tickerCells.empty()) {
+            break;
+        }
+        const message_ticker::ReelCell& cell = tickerCells[(tickerOffset + reelIndex++) % tickerCells.size()];
+        appendPackedFrameCell(*slot, cell, false);
     }
 
     if (draftText.empty()) {
         return;
     }
 
-    // The final/bottom visual line is always the typing preview. Keep the
-    // newest suffix when it exceeds the width so the latest keystrokes remain
-    // visible without wrapping into ticker lines above it.
-    std::size_t firstCharacter = draftText.size();
-    int usedColumns = 0;
-    while (firstCharacter > 0) {
-        const int advance = GetGlyphAdvance(draftText[firstCharacter - 1]);
-        if (usedColumns + advance > tickerFrame.columnCount) {
-            break;
+    std::vector<const CharacterSlot*> typingSlots;
+    for (const CharacterSlot* slot : orderedSlots) {
+        if (slot->line == typingLine) {
+            typingSlots.push_back(slot);
         }
-        usedColumns += advance;
-        --firstCharacter;
     }
-    int column = 0;
-    const int typingLine = tickerFrame.lineCount - 1;
-    for (std::size_t index = firstCharacter; index < draftText.size(); ++index) {
+    const std::size_t first = draftText.size() > typingSlots.size()
+                                  ? draftText.size() - typingSlots.size()
+                                  : 0;
+    std::size_t slotIndex = 0;
+    for (std::size_t index = first; index < draftText.size() && slotIndex < typingSlots.size(); ++index, ++slotIndex) {
         const char character = draftText[index];
-        const int advance = std::min(tickerFrame.columnCount, GetGlyphAdvance(character));
-        if (column + advance > tickerFrame.columnCount) {
-            break;
-        }
-        tickerFrame.cells.push_back({
-            {character, draftColor, true},
-            typingLine,
-            column,
-            advance,
-            true,
-        });
-        column += advance;
+        const CharacterSlot& slot = *typingSlots[slotIndex];
+        appendPackedFrameCell(slot, {character, draftColor, true}, true);
     }
+#endif
 }
 
-Vector3 DroneSwarm::GetDisplayPixelLocalPosition(
-    const DisplayPixelCell& cell,
-    const float localDepth) const {
-    const float lineBaseY = static_cast<float>(displayMaxLines - 1 - cell.line) *
-                             static_cast<float>(fontRows + kLineGapSpacing) * spacing;
-    const float invertedRow = static_cast<float>(fontRows) - static_cast<float>(cell.row) - 0.5f;
-    return {
-        (static_cast<float>(cell.column) + 0.5f) * spacing,
-        lineBaseY + invertedRow * spacing,
-        localDepth,
-    };
-}
-
-bool DroneSwarm::HasDisplayCell(const int line, const int column, const int row) const {
-    return line >= 0 && line < displayMaxLines &&
-           column >= 0 && column < stagedDisplayColumns &&
-           row >= 0 && row < fontRows;
-}
-
-void DroneSwarm::StageDisplayPixelCells(const Matrix& transform) {
-    activeDroneCount = static_cast<int>(displayPixelCells.size());
-    const float depthSeparation = std::max(2.0f * radius + 0.10f, spacing * 0.55f);
-    constexpr int kStagingBands = 3;
-    for (const DisplayPixelCell& cell : displayPixelCells) {
-        Drone& drone = drones[cell.droneIndex];
-        drone.SetCharacterSlotId(cell.id);
-        drone.SetDisplayCell(true);
-        drone.SetDisplayVisible(false);
-        drone.SetCharID(-1);
-        drone.SetDisplayColor(droneColor);
-        if (isSwarmActive) {
-            const Vector3 target = Vector3Transform(GetDisplayPixelLocalPosition(cell, 0.0f), transform);
-            const float shallowDepth = -depthSeparation * static_cast<float>(1 + (cell.id % kStagingBands));
-            const Vector3 staging = Vector3Transform(GetDisplayPixelLocalPosition(cell, shallowDepth), transform);
-            drone.SetFlightPath(target, staging);
+void DroneSwarm::AssignTickerDroneTargets(const Matrix& transform) {
+    if (!queueDisplayInitialized) {
+        if (queuePlaybackMode == QueuePlaybackMode::Typing && !typingColumnStream.empty()) {
+            const int columnsPerLine = std::max(1, tickerColumnCount);
+            const std::size_t first = typingTextColumnCount > static_cast<std::size_t>(columnsPerLine)
+                                          ? typingTextColumnCount - static_cast<std::size_t>(columnsPerLine)
+                                          : 0;
+            SeedQueueDisplay(typingColumnStream, true, first);
+            nextLoopColumn = typingColumnStream.empty()
+                                 ? 0
+                                 : (first + static_cast<std::size_t>(columnsPerLine)) % typingColumnStream.size();
+        } else if (!loopColumnStream.empty()) {
+            SeedQueueDisplay(loopColumnStream, true, nextLoopColumn);
         } else {
-            drone.SetTargetPosition(drone.GetHomePosition());
+            const std::vector<DisplayColumnTemplate> blanks{MakeBlankDisplayColumn()};
+            SeedQueueDisplay(blanks, true, 0);
         }
     }
+    AssignQueueDisplayTargets(transform);
+    return;
 
-    // Surplus drones remain at their home pads. They are never sent to a
-    // distant holding rack, which avoids needless flights and keeps the
-    // staged display raster the only airborne ticker formation.
-    for (int index = activeDroneCount; index < totalDrones; ++index) {
-        Drone& drone = drones[index];
+// Retired permanent character-pool target assignment.  The active renderer
+// above owns every drone through the shared seven-high FIFO queue instead.
+#if 0
+    RefreshTickerFrame();
+    activeDroneCount = static_cast<int>(drones.size());
+
+    // Clear stale presentation metadata first. Every live slot below claims
+    // the actual drones it owns, and a defensive final pass returns any
+    // unowned drone to a neutral state instead of leaving an old character
+    // target behind after a layout change.
+    std::vector<bool> ownedBySlot(drones.size(), false);
+    for (Drone& drone : drones) {
+        drone.SetCharID(-1);
         drone.SetCharacterSlotId(-1);
-        // Hide surplus drones while the staged raster is active. They remain
-        // at their home pads rather than forming a second moving/holding
-        // formation behind the ticker.
-        drone.SetDisplayCell(true);
-        drone.SetDisplayVisible(false);
-        drone.SetCharID(-1);
-        drone.SetDisplayColor(droneColor);
-        drone.SetTargetPosition(drone.GetHomePosition());
-    }
-}
-
-void DroneSwarm::ApplyTickerFrameToDisplayCells() {
-    for (const DisplayPixelCell& cell : displayPixelCells) {
-        Drone& drone = drones[cell.droneIndex];
-        drone.SetCharID(-1);
+        drone.SetDisplayCell(false);
         drone.SetDisplayVisible(false);
         drone.SetDisplayColor(droneColor);
     }
 
     int characterId = 0;
-    for (const message_ticker::TickerFrameCell& frameCell : tickerFrame.cells) {
-        const char glyphCharacter = UppercaseAsciiCharacter(frameCell.cell.character);
-        const auto pixels = charPixelMap.find(glyphCharacter);
-        if (pixels == charPixelMap.end()) {
-            continue;
-        }
+    for (const CharacterSlot& slot : characterSlots) {
+        const message_ticker::TickerFrameCell* frameCell = FindTickerFrameCell(slot);
+        const char character = frameCell == nullptr ? ' ' : UppercaseAsciiCharacter(frameCell->cell.character);
+        const auto pixels = charPixelMap.find(character);
 
-        bool completeGlyph = false;
-        for (const FontPixel& pixel : pixels->second) {
-            if (pixel.droneOn) {
-                completeGlyph = true;
-                if (!HasDisplayCell(frameCell.line, frameCell.column + pixel.colIndex, pixel.rowIndex)) {
-                    completeGlyph = false;
-                    break;
+        bool formedGlyph = false;
+        if (frameCell != nullptr && pixels != charPixelMap.end()) {
+            std::vector<const FontPixel*> litPixels;
+            int glyphColumns = 1;
+            for (const FontPixel& pixel : pixels->second) {
+                glyphColumns = std::max(glyphColumns, pixel.colIndex + 1);
+                if (pixel.droneOn) {
+                    litPixels.push_back(&pixel);
                 }
             }
+
+            if (!litPixels.empty() && litPixels.size() <= slot.droneIndices.size()) {
+                const Color color = frameCell->cell.hasMessageColor
+                                        ? Color{
+                                              frameCell->cell.color.r,
+                                              frameCell->cell.color.g,
+                                              frameCell->cell.color.b,
+                                              frameCell->cell.color.a,
+                                          }
+                                        : droneDisplayColor;
+                const float lineBaseY = static_cast<float>(displayMaxLines - 1 - slot.line) *
+                                         static_cast<float>(fontRows + kLineGapSpacing) * spacing;
+
+                struct LocalTarget {
+                    Vector3 position{};
+                    bool isLedPixel = false;
+                };
+                std::vector<LocalTarget> targets;
+                targets.reserve(slot.droneIndices.size());
+
+                // The front plane contains exactly the CSV's lit pixels.
+                // These are the only drones that receive the LED/message
+                // color after the whole character formation has settled.
+                for (const FontPixel* pixel : litPixels) {
+                    targets.push_back({
+                        {
+                            (static_cast<float>(frameCell->physicalColumn + pixel->colIndex) + 0.5f) * spacing,
+                            lineBaseY + (static_cast<float>(fontRows - pixel->rowIndex) - 0.5f) * spacing,
+                            0.0f,
+                        },
+                        true,
+                    });
+                }
+
+                // Extra members remain within their own character footprint
+                // as a shallow, spread-out backing lattice. It avoids both
+                // the old unused rear cluster and tall vertical stacks: the
+                // lattice fills the glyph's X/Y cells before a second shallow
+                // depth layer is needed.
+                std::vector<Vector3> supportCells;
+                supportCells.reserve(static_cast<std::size_t>(glyphColumns) * std::max(1, fontRows));
+                for (int row = 0; row < std::max(1, fontRows); ++row) {
+                    for (int column = 0; column < glyphColumns; ++column) {
+                        supportCells.push_back({
+                            (static_cast<float>(frameCell->physicalColumn + column) + 0.5f) * spacing,
+                            lineBaseY + (static_cast<float>(fontRows - row) - 0.5f) * spacing,
+                            0.0f,
+                        });
+                    }
+                }
+                const float depthSeparation = std::max(2.0f * radius + 0.10f, spacing * 0.55f);
+                for (std::size_t supportIndex = 0;
+                     targets.size() < slot.droneIndices.size();
+                     ++supportIndex) {
+                    Vector3 support = supportCells[supportIndex % supportCells.size()];
+                    const std::size_t depthLayer = 1 + supportIndex / supportCells.size();
+                    support.z = -depthSeparation * static_cast<float>(depthLayer);
+                    targets.push_back({support, false});
+                }
+
+                std::vector<bool> used(slot.droneIndices.size(), false);
+                for (std::size_t targetIndex = 0; targetIndex < targets.size(); ++targetIndex) {
+                    const Vector3 target = Vector3Transform(targets[targetIndex].position, transform);
+                    int bestInSlot = -1;
+                    float bestDistance = std::numeric_limits<float>::max();
+                    for (int inSlot = 0; inSlot < static_cast<int>(slot.droneIndices.size()); ++inSlot) {
+                        if (used[inSlot]) {
+                            continue;
+                        }
+                        const Drone& candidate = drones[slot.droneIndices[inSlot]];
+                        // Pool ownership is stable, but a glyph may change on
+                        // the next ticker step. Pair with the closest current
+                        // position so each drone only makes a local move.
+                        const float distance = Vector3Distance(candidate.GetPosition(), target);
+                        if (distance < bestDistance) {
+                            bestDistance = distance;
+                            bestInSlot = inSlot;
+                        }
+                    }
+                    if (bestInSlot < 0) {
+                        continue;
+                    }
+
+                    const int droneIndex = slot.droneIndices[bestInSlot];
+                    used[bestInSlot] = true;
+                    ownedBySlot[droneIndex] = true;
+                    Drone& drone = drones[droneIndex];
+                    drone.SetCharacterSlotId(slot.id);
+                    drone.SetDisplayCell(true);
+                    drone.SetDisplayVisible(targets[targetIndex].isLedPixel);
+                    drone.SetCharID(characterId);
+                    drone.SetDisplayColor(color);
+                    if (isSwarmActive) {
+                        const Vector3 staging = Vector3Transform(
+                            GetSlotStagingLocalPosition(targets[targetIndex].position, static_cast<int>(targetIndex)),
+                            transform);
+                        drone.SetFlightPath(target, staging);
+                    } else {
+                        drone.SetTargetPosition(drone.GetHomePosition());
+                    }
+                }
+                formedGlyph = true;
+                ++characterId;
+            }
         }
-        if (!completeGlyph) {
+
+        if (formedGlyph) {
             continue;
         }
 
-        const Color color = frameCell.cell.hasMessageColor
-                                ? Color{
-                                      frameCell.cell.color.r,
-                                      frameCell.cell.color.g,
-                                      frameCell.cell.color.b,
-                                      frameCell.cell.color.a,
-                                  }
-                                : droneDisplayColor;
-        for (const FontPixel& pixel : pixels->second) {
-            if (!pixel.droneOn) {
-                continue;
-            }
-            const int column = frameCell.column + pixel.colIndex;
-            const int droneIndex = ((frameCell.line * stagedDisplayColumns + column) * fontRows) + pixel.rowIndex;
+        // A blank or unsupported cell deliberately has no LED pixels, but it
+        // still keeps every owned drone in a compact station-local lattice.
+        // This preserves the user's no-disappearing rule without letting
+        // empty spaces form a global bunch behind the display.
+        for (int inSlot = 0; inSlot < static_cast<int>(slot.droneIndices.size()); ++inSlot) {
+            const int droneIndex = slot.droneIndices[inSlot];
+            ownedBySlot[droneIndex] = true;
             Drone& drone = drones[droneIndex];
-            drone.SetCharID(characterId);
-            drone.SetDisplayVisible(true);
-            drone.SetDisplayColor(color);
+            drone.SetCharacterSlotId(slot.id);
+            drone.SetDisplayCell(true);
+            drone.SetDisplayVisible(false);
+            drone.SetCharID(-1);
+            drone.SetDisplayColor(droneColor);
+            const Vector3 parking = Vector3Transform(GetSlotParkingLocalPosition(slot, frameCell, inSlot), transform);
+            if (isSwarmActive) {
+                drone.SetFlightPath(parking, parking);
+            } else {
+                drone.SetTargetPosition(drone.GetHomePosition());
+            }
         }
-        ++characterId;
     }
-}
 
-void DroneSwarm::AssignTickerDroneTargets(const Matrix& transform) {
-    RefreshTickerFrame();
-    StageDisplayPixelCells(transform);
-    ApplyTickerFrameToDisplayCells();
+    // This should only be reachable if an invalid configuration produced no
+    // stations. Do not retain an obsolete character target in that case.
+    for (int index = 0; index < static_cast<int>(drones.size()); ++index) {
+        if (ownedBySlot[index]) {
+            continue;
+        }
+        Drone& drone = drones[index];
+        drone.SetCharacterSlotId(-1);
+        drone.SetDisplayCell(false);
+        drone.SetDisplayVisible(false);
+        drone.SetCharID(-1);
+        drone.SetDisplayColor(droneColor);
+        if (isSwarmActive) {
+            drone.SetTargetPosition(drone.GetHomePosition());
+        } else {
+            drone.SetTargetPosition(drone.GetHomePosition());
+        }
+    }
+#endif
 }
 
 bool DroneSwarm::IsTickerFormationComplete() const {
@@ -1067,11 +1925,11 @@ bool DroneSwarm::IsTickerFormationComplete() const {
     }
     // With too few drones for even one full CSV column the physical display
     // is intentionally blank, but the ImGui ticker must not freeze forever.
-    if (activeDroneCount <= 0) {
+    if (drones.empty()) {
         return true;
     }
-    for (int index = 0; index < activeDroneCount; ++index) {
-        if (!drones[index].IsFlightPlanComplete()) {
+    for (const Drone& drone : drones) {
+        if (drone.IsDisplayCell() && !drone.IsFlightPlanComplete()) {
             return false;
         }
     }
@@ -1079,31 +1937,42 @@ bool DroneSwarm::IsTickerFormationComplete() const {
 }
 
 float DroneSwarm::GetMinimumPlannedHeight() const {
-    if (!isSwarmActive || activeDroneCount <= 0) {
+    if (!isSwarmActive || drones.empty()) {
         return -1.0f;
     }
     float minimum = std::numeric_limits<float>::max();
-    for (int index = 0; index < activeDroneCount; ++index) {
-        minimum = std::min(minimum, drones[index].GetTargetPosition().y);
+    bool hasDisplayDrone = false;
+    for (const Drone& drone : drones) {
+        if (!drone.IsDisplayCell()) {
+            continue;
+        }
+        minimum = std::min(minimum, drone.GetTargetPosition().y);
+        hasDisplayDrone = true;
     }
-    return minimum;
+    return hasDisplayDrone ? minimum : -1.0f;
 }
 
 float DroneSwarm::GetMaximumPlannedHeight() const {
-    if (!isSwarmActive || activeDroneCount <= 0) {
+    if (!isSwarmActive || drones.empty()) {
         return -1.0f;
     }
     float maximum = -std::numeric_limits<float>::max();
-    for (int index = 0; index < activeDroneCount; ++index) {
-        maximum = std::max(maximum, drones[index].GetMaximumPlannedHeight());
+    bool hasDisplayDrone = false;
+    for (const Drone& drone : drones) {
+        if (!drone.IsDisplayCell()) {
+            continue;
+        }
+        maximum = std::max(maximum, drone.GetMaximumPlannedHeight());
+        hasDisplayDrone = true;
     }
-    return maximum;
+    return hasDisplayDrone ? maximum : -1.0f;
 }
 
 bool DroneSwarm::SetTickerReelView(const message_ticker::TickerState& state) {
     const std::span<const message_ticker::ReelCell> nextCells(state.reel.cells);
     const bool nextDrivesDisplay = !nextCells.empty();
     const std::size_t nextOffset = nextCells.empty() ? 0 : state.offset % nextCells.size();
+    const bool wasTickerDriven = tickerDrivesDisplay;
 
     if (tickerDrivesDisplay == nextDrivesDisplay &&
         tickerCells.data() == nextCells.data() &&
@@ -1117,7 +1986,152 @@ bool DroneSwarm::SetTickerReelView(const message_ticker::TickerState& state) {
     tickerOffset = nextOffset;
     tickerReelRevision = state.reelRevision;
     tickerDrivesDisplay = nextDrivesDisplay;
+
+    if (nextDrivesDisplay) {
+        // The ticker cache has a friendly "Waiting for messages" fallback,
+        // but the physical formation should stay queued and dark until the
+        // user actually types or submits text.
+        const std::vector<DisplayColumnTemplate> rebuiltStream = messages.empty()
+                                                                      ? std::vector<DisplayColumnTemplate>{
+                                                                            MakeBlankDisplayColumn()}
+                                                                      : BuildPhysicalColumns(nextCells);
+        if (queuePlaybackMode == QueuePlaybackMode::Looping && handoffColumnsRemaining != 0) {
+            // A submitted/idle draft owns the incoming edge until its whole
+            // snapshot has crossed the display.  Hold the freshly rebuilt
+            // message reel until then so no off-screen draft prefix is lost.
+            deferredLoopColumnStream = rebuiltStream;
+        } else {
+            loopColumnStream = rebuiltStream;
+        }
+        if (!wasTickerDriven || !queueDisplayInitialized) {
+            queuePlaybackMode = QueuePlaybackMode::Looping;
+            nextLoopColumn = 0;
+            SeedQueueDisplay(loopColumnStream, true, nextLoopColumn);
+        } else if (queuePlaybackMode == QueuePlaybackMode::Looping && handoffColumnsRemaining == 0) {
+            // Keep the currently seated formation intact; the refreshed reel
+            // becomes the source for columns entering from the right.
+            nextLoopColumn = 0;
+            nextLoopColumnByLine.clear();
+            // Glyph IDs are local to a physical-column stream. A reservation
+            // that was made at the old stream's right edge must not be
+            // applied to a new stream that happens to reuse the same ID.
+            pendingGlyphAdmissions.clear();
+        }
+    }
     AssignDroneTargets();
+    return true;
+}
+
+void DroneSwarm::BeginDisplayLoop() {
+    if (queuePlaybackMode == QueuePlaybackMode::Looping) {
+        return;
+    }
+
+    const bool hasTypedContent = HasVisibleText(displayText);
+    // Preserve the exact visible draft columns. They remain in place and
+    // will be shifted left on the next tick; the full physical draft stream
+    // stays at the right edge until it completes one queue cycle.
+    if (hasTypedContent && !typingColumnStream.empty()) {
+        loopColumnStream = typingColumnStream;
+    }
+    if (loopColumnStream.empty()) {
+        loopColumnStream.push_back(MakeBlankDisplayColumn());
+    }
+
+    queuePlaybackMode = QueuePlaybackMode::Looping;
+    deferredLoopColumnStream.clear();
+    // Keep feeding the saved draft from the right until every physical column
+    // in its own loop (including its intentional blank gap) has circulated.
+    handoffColumnsRemaining = hasTypedContent ? loopColumnStream.size() : 0;
+    liveDraftAuthorId.reset();
+    if (!hasTypedContent) {
+        // An empty draft has nothing to hand off. Refill immediately from the
+        // normal message loop while retaining the current FIFO queue order.
+        if (queueDisplayInitialized) {
+            ReleaseActiveDisplayColumnsToQueue();
+        }
+        SeedQueueDisplay(loopColumnStream, true, nextLoopColumn, true);
+    } else if (!queueDisplayInitialized) {
+        SeedQueueDisplay(loopColumnStream, true, nextLoopColumn);
+    }
+    if (tickerDrivesDisplay) {
+        AssignDroneTargets();
+    }
+}
+
+bool DroneSwarm::AdvanceDisplayLoop(const std::size_t columns) {
+    if (queuePlaybackMode != QueuePlaybackMode::Looping || columns == 0) {
+        return false;
+    }
+    if (loopColumnStream.empty()) {
+        loopColumnStream.push_back(MakeBlankDisplayColumn());
+    }
+    if (!queueDisplayInitialized) {
+        SeedQueueDisplay(loopColumnStream, true, nextLoopColumn);
+    }
+
+    const int columnsPerLine = std::max(1, tickerColumnCount);
+    const int lineCount = std::max(1, displayMaxLines);
+    const std::size_t visibleCount = static_cast<std::size_t>(columnsPerLine) * lineCount;
+    if (activeDisplayColumns.size() != visibleCount) {
+        SeedQueueDisplay(loopColumnStream, true, nextLoopColumn);
+    }
+
+    for (std::size_t tick = 0; tick < columns; ++tick) {
+        // First return every left-edge column.  This makes all released
+        // drones available to the incoming right edges on the same step.
+        for (int line = 0; line < lineCount; ++line) {
+            const std::size_t outgoingIndex = static_cast<std::size_t>(line) * columnsPerLine;
+            const ActiveDisplayColumn& outgoing = activeDisplayColumns[outgoingIndex];
+            for (const int droneIndex : outgoing.dronesByRow) {
+                if (droneIndex >= 0) {
+                    queuedDroneIndices.push_back(droneIndex);
+                }
+            }
+        }
+
+        std::vector<ActiveDisplayColumn> shifted(visibleCount);
+        for (int line = 0; line < lineCount; ++line) {
+            const std::size_t lineStart = static_cast<std::size_t>(line) * columnsPerLine;
+            for (int column = 0; column + 1 < columnsPerLine; ++column) {
+                ActiveDisplayColumn moved = std::move(activeDisplayColumns[
+                    lineStart + static_cast<std::size_t>(column + 1)]);
+                // Existing display drones travel directly left; they do not
+                // re-enter the queue/staging path until they leave the board.
+                moved.enteredFromQueue = false;
+                shifted[lineStart + static_cast<std::size_t>(column)] = std::move(moved);
+            }
+
+            // Each visible line is its own contiguous right-to-left strip.
+            // Independent cursors avoid interleaving/skipping source columns
+            // when more than one line advances in lockstep.
+            if (nextLoopColumnByLine.size() != static_cast<std::size_t>(lineCount)) {
+                nextLoopColumnByLine.assign(static_cast<std::size_t>(lineCount), nextLoopColumn);
+            }
+            std::size_t& lineCursor = nextLoopColumnByLine[static_cast<std::size_t>(line)];
+            const std::size_t incomingIndex = lineCursor % loopColumnStream.size();
+            lineCursor = (lineCursor + 1) % loopColumnStream.size();
+            shifted[lineStart + static_cast<std::size_t>(columnsPerLine - 1)] =
+                TakeIncomingDisplayColumn(loopColumnStream, incomingIndex, line);
+        }
+        activeDisplayColumns = std::move(shifted);
+
+        if (handoffColumnsRemaining != 0) {
+            --handoffColumnsRemaining;
+            if (handoffColumnsRemaining == 0 && !deferredLoopColumnStream.empty()) {
+                loopColumnStream = std::move(deferredLoopColumnStream);
+                deferredLoopColumnStream.clear();
+                nextLoopColumn = 0;
+                nextLoopColumnByLine.clear();
+                pendingGlyphAdmissions.clear();
+            }
+        }
+    }
+
+    RefreshTickerFrame();
+    if (tickerDrivesDisplay) {
+        AssignDroneTargets();
+    }
     return true;
 }
 
@@ -1151,7 +2165,7 @@ void DroneSwarm::AdjustDisplayLines(int amount) {
 }
 
 void DroneSwarm::SetTickerGeometry(int columnCount, int lineCount) {
-    columnCount = std::max(10, columnCount);
+    columnCount = std::max(1, columnCount);
     lineCount = std::max(1, lineCount);
     if (tickerColumnCount == columnCount && displayMaxLines == lineCount) {
         return;
@@ -1159,16 +2173,27 @@ void DroneSwarm::SetTickerGeometry(int columnCount, int lineCount) {
     tickerColumnCount = columnCount;
     displayMaxWidth = columnCount;
     displayMaxLines = lineCount;
-    RebuildDisplayPixelCells();
+    RebuildCharacterSlots();
     AssignDroneTargets();
 }
 
 void DroneSwarm::SetDisplayMaxWidth(const int width) {
-    SetTickerGeometry(width, displayMaxLines);
+    // In the queue design this is already a physical CSV-column count.
+    SetTickerGeometry(std::max(1, width), displayMaxLines);
 }
 
 void DroneSwarm::SetDisplayMaxLines(int lines) {
     SetTickerGeometry(tickerColumnCount, lines);
+}
+
+void DroneSwarm::SetTickerShowUserNames(const bool show) {
+    if (showUserNamesInDisplay == show) {
+        return;
+    }
+    showUserNamesInDisplay = show;
+    if (tickerDrivesDisplay) {
+        AssignDroneTargets();
+    }
 }
 
 void DroneSwarm::SetDisplayGridVisible(const bool visible) { displayToggle = !visible; }
