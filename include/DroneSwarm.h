@@ -104,9 +104,33 @@ private:
         DisplayColumnTemplate source;
         // Indexed by CSV row.  A value of -1 means that row is dark.
         std::vector<int> dronesByRow;
+        // A source glyph ID is only unique inside one source stream.  Give
+        // every admitted on-screen occurrence its own identity so rendering
+        // can wait for all of its physical columns, even while messages or
+        // lanes change underneath the display.
+        std::uint64_t glyphInstanceId = 0;
         // New arrivals use the shallow behind-the-display staging point;
         // columns already on the board move directly left on later ticks.
         bool enteredFromQueue = false;
+        // Assigned once, at the first active frame, so repeated scroll-target
+        // updates adjust only the final leg instead of restarting the safe
+        // transit/staging path.
+        bool ingressPathAssigned = false;
+    };
+
+    // Each display line has seven physical row FIFOs behind it. The first
+    // drone in a row is nearest the display's right edge; when it leaves for
+    // a pixel, the rest of that *same row* move one place forward. Returning
+    // drones join the back of their own row.
+    struct QueueDrone {
+        int droneIndex = -1;
+    };
+
+    struct QueueLane {
+        // One FIFO for each of the CSV's physical rows.  Taking a pixel for
+        // row 4 therefore takes a waiting drone already aligned to row 4,
+        // rather than sending an arbitrary drone diagonally through the lane.
+        std::vector<std::deque<QueueDrone>> dronesByRow;
     };
 
     enum class QueuePlaybackMode {
@@ -118,6 +142,7 @@ private:
         std::size_t glyphId = 0;
         std::size_t remainingDrones = 0;
         std::size_t remainingColumns = 0;
+        std::uint64_t glyphInstanceId = 0;
         bool admitted = false;
     };
 
@@ -129,6 +154,7 @@ private:
     std::size_t tickerOffset = 0;
     std::uint64_t tickerReelRevision = 0;
     bool tickerDrivesDisplay = false;
+    message_ticker::TickerBuildConfig physicalTickerBuildConfig{};
 
     // One source of truth for sent messages. The ticker, 3D history view and
     // ImGui log all derive from this vector; none keeps a second message list.
@@ -167,24 +193,50 @@ private:
     static constexpr int kQueueColumnHeight =
         static_cast<int>(drone_display::kDronesPerQueueColumn);
 
-    // This replaces the former permanent character-pool system.  The queue
-    // front is immediately behind the display's right edge; its tail extends
-    // leftward in seven-high columns.  Every drone is either in this queue or
-    // assigned to one of `activeDisplayColumns`.
+    // This replaces the former permanent character-pool system.  Each visual
+    // line owns a proportional, seven-row waiting lane and source stream.
+    // A drone can only be borrowed by its own line, so separate messages do
+    // not trade drones or flow into one another.
     std::vector<DisplayColumnTemplate> loopColumnStream;
+    std::vector<std::vector<DisplayColumnTemplate>> loopColumnStreamsByLine;
     std::vector<DisplayColumnTemplate> typingColumnStream;
+    // Absolute source-column ends for the editable characters in the live
+    // draft.  Columns before `nextTypingColumn` are already on their way
+    // through the display and deliberately stay immutable when the operator
+    // edits the input.
+    std::vector<std::size_t> typingDraftCharacterEnds;
     std::size_t typingTextColumnCount = 0;
     // A submitted draft gets a complete pass through the queue before a
     // freshly rebuilt message reel is allowed to replace its right-edge
     // source.  This preserves text longer than the visible display.
     std::vector<DisplayColumnTemplate> deferredLoopColumnStream;
+    std::vector<std::vector<DisplayColumnTemplate>> deferredLoopColumnStreamsByLine;
+    // Cursors travel with a deferred source.  This is especially important
+    // after Enter: the submitted draft is already on screen, so the rebuilt
+    // history must resume at the gap immediately following that message.
+    std::vector<std::size_t> deferredLoopNextColumnsByLine;
     std::vector<ActiveDisplayColumn> activeDisplayColumns;
-    std::deque<int> queuedDroneIndices;
+    std::vector<QueueLane> queueLanes;
     std::size_t nextLoopColumn = 0;
+    std::vector<std::size_t> nextLoopColumnsByLine;
+    // Zero means "not part of an admitted display glyph".  The remaining
+    // values are monotonically allocated so two source streams can never
+    // make their same local glyph IDs look like one physical character.
+    std::uint64_t nextDisplayGlyphInstanceId = 1;
+    // Logical columns are admitted at a cadence, but their positions move by
+    // this fractional native-column offset every render frame.  Separating
+    // source advancement from visual movement eliminates stop/go scrolling.
+    float displayScrollPhase = 0.0f;
+    float displayScrollColumnsPerSecond = 0.0f;
     // While a user is still typing, this is the next physical source column
     // that will enter at the display's right edge.
     std::size_t nextTypingColumn = 0;
     std::size_t handoffColumnsRemaining = 0;
+    // `BeginDisplayLoopForSubmission` marks exactly one immediately appended
+    // message.  Once the reel rebuilds, its cursor is placed after that
+    // message rather than replaying its first column at the right edge.
+    bool awaitingSubmittedMessageHandoff = false;
+    std::optional<message_ticker::MessageId> submittedMessageHandoffId;
     std::vector<PendingGlyphAdmission> pendingGlyphAdmissions;
     QueuePlaybackMode queuePlaybackMode = QueuePlaybackMode::Looping;
     bool queueDisplayInitialized = false;
@@ -214,7 +266,21 @@ private:
         std::string_view text,
         Color color,
         bool hasMessageColor) const;
-    ActiveDisplayColumn TakeQueueColumn(const DisplayColumnTemplate& source);
+    std::vector<std::vector<DisplayColumnTemplate>> BuildMessageLaneStreams(
+        const message_ticker::TickerBuildConfig& config) const;
+    std::optional<std::vector<std::size_t>> FindContinuationCursorsAfterMessage(
+        const message_ticker::TickerBuildConfig& config,
+        const std::vector<std::vector<DisplayColumnTemplate>>& streams,
+        message_ticker::MessageId messageId) const;
+    void InitializeQueueLanes(
+        const std::vector<std::vector<DisplayColumnTemplate>>* sources = nullptr);
+    std::size_t GetLaneQueueDroneCount(int line) const;
+    std::size_t GetTotalQueuedDroneCount() const;
+    bool CanReserveGlyphInLane(
+        const std::vector<DisplayColumnTemplate>& source,
+        std::size_t sourceIndex,
+        int line) const;
+    ActiveDisplayColumn TakeQueueColumn(const DisplayColumnTemplate& source, int line);
     ActiveDisplayColumn TakeIncomingDisplayColumn(
         const std::vector<DisplayColumnTemplate>& source,
         std::size_t sourceIndex,
@@ -232,8 +298,26 @@ private:
         std::size_t columns,
         bool consumeDraftHandoff,
         bool repeatSource = true);
+    void SeedQueueDisplayLanes(
+        const std::vector<std::vector<DisplayColumnTemplate>>& sources,
+        bool repeatSource,
+        const std::vector<std::size_t>& firstSourceColumns = {},
+        bool preserveQueueOrder = false);
+    bool AdvanceDisplayLanes(
+        const std::vector<std::vector<DisplayColumnTemplate>>& sources,
+        std::vector<std::size_t>& sourceCursors,
+        std::size_t columns,
+        bool consumeDraftHandoff,
+        bool repeatSource = true);
+    bool AdvanceDisplayLane(
+        const std::vector<DisplayColumnTemplate>& source,
+        std::size_t& sourceCursor,
+        int line,
+        std::size_t columns,
+        bool consumeDraftHandoff,
+        bool repeatSource = true);
     void AssignQueueDisplayTargets(const Matrix& transform);
-    Vector3 GetQueueLocalPosition(std::size_t queueIndex) const;
+    Vector3 GetQueueLocalPosition(int line, int row, std::size_t queueIndex) const;
     Vector3 GetDisplayColumnLocalPosition(int line, int column, int row) const;
     Vector3 GetDisplayColumnStagingLocalPosition(int line, int column, int row) const;
     void AssignTickerDroneTargets(const Matrix& transform);
@@ -313,12 +397,21 @@ public:
     // Preserve the currently visible typing frame, then circulate it left
     // through the display.  Enter and an idle timeout both use this handoff.
     void BeginDisplayLoop();
+    // Same handoff, but marks the message that is appended immediately after
+    // this call so that it does not replay at the right edge.
+    void BeginDisplayLoopForSubmission();
     // Move physical CSV columns from right to left.  Returns false while a
     // live draft owns the display or there is no initialized queue formation.
     bool AdvanceDisplayLoop(std::size_t columns = 1);
     // While typing, feed the next not-yet-shown CSV columns in from the right
     // edge. Existing text keeps moving left along the same display path.
     bool AdvanceTypingDisplay(std::size_t columns = 1);
+    // Sets the visual fraction between logical physical-column admissions and
+    // the corresponding constant scroll speed. Called once per render frame.
+    void SetTickerScrollState(
+        float normalizedPhase,
+        float columnsPerSecond,
+        bool forceTargetRefresh = false);
     bool IsDisplayLooping() const { return queuePlaybackMode == QueuePlaybackMode::Looping; }
     bool IsTypingDisplayActive() const { return queuePlaybackMode == QueuePlaybackMode::Typing; }
     bool HasPendingTypingColumns() const {
@@ -330,7 +423,9 @@ public:
     void SetTickerShowUserNames(bool show);
     bool IsTickerShowingUserNames() const { return showUserNamesInDisplay; }
 
-    bool displayToggle = false;
+    // The physical grid is a diagnostic overlay, so keep it hidden until the
+    // operator explicitly turns it on with F6 or the display panel.
+    bool displayToggle = true;
     bool isSwarmActive;
 
     // Getters for HUD
@@ -374,10 +469,19 @@ public:
     int GetVisibleDisplayColumnCount() const {
         return std::max(1, tickerColumnCount) * std::max(1, displayMaxLines);
     }
-    int GetQueuedDroneCount() const { return static_cast<int>(queuedDroneIndices.size()); }
+    int GetQueuedDroneCount() const { return static_cast<int>(GetTotalQueuedDroneCount()); }
     int GetActiveDisplayDroneCount() const;
+    int GetQueuedDroneCountForLine(int line) const {
+        return static_cast<int>(GetLaneQueueDroneCount(line));
+    }
+    // Per-row queue diagnostics. Rows are indexed from 0 at the first CSV
+    // row, so the weighted seven-row layout is observable without exposing
+    // the queue's drone ownership.
+    int GetQueuedDroneCountForLineRow(int line, int row) const;
+    int GetActiveDisplayDroneCountForLine(int line) const;
     int GetQueueColumnCount() const;
     float GetMaximumDroneSpeed() const { return Drone::GetMaximumSpeed(); }
+    float GetDisplaySpacing() const { return spacing; }
     float GetMinimumPlannedHeight() const;
     float GetMaximumPlannedHeight() const;
 

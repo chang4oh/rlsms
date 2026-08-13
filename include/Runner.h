@@ -71,19 +71,26 @@ private:
     float tickerFontSize = 16.0f;
     float imguiScale = 1.0f;
     float imguiFontAtlasScale = 1.0f;
-    // The physical display is sized in native seven-high CSV columns.  Its
-    // width is calculated from the three-drones-per-column planning average
-    // and shrinks proportionally when the operator adds display lines.
+    // The physical display is sized in native seven-high CSV columns.  It
+    // normally uses the CSV-derived capacity, but the operator can choose a
+    // smaller width when a more compact formation is desired.
     int tickerViewportColumns = 1;
     int tickerLineCount = 1;
     bool autoFitTickerWidth = true;
     bool showTickerUserNames = false;
     static constexpr float kBaseImGuiFontSize = 13.0f;
     static constexpr float kBaseTickerFontSize = 16.0f;
-    // A short post-typing pause keeps the text readable without making the
-    // operator wait several seconds before the loop resumes.
-    double typingIdleSeconds = 1.0;
+    // Leave a readable three-second pause after the last keystroke before
+    // the live draft hands off to the normal scrolling loop.
+    double typingIdleSeconds = 3.0;
     static constexpr double kTypingDwellSeconds = 1.5;
+
+    // Operator-tunable placement warnings, measured from the takeoff origin.
+    // These are warnings only: they make an unsafe-looking placement obvious
+    // without unexpectedly moving a live display.
+    float placementWarningMinimumHeight = 5.0f;
+    float placementWarningMaximumHeight = 80.0f;
+    float placementWarningMaximumDistance = 75.0f;
 
     void Initialize();  // initialize objects and variables
     void Update();  // key press or any update

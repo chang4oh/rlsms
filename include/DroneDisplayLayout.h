@@ -34,6 +34,12 @@ DroneDisplayLayout CalculateDroneDisplayLayout(
     std::size_t totalDroneCount,
     std::size_t lineCount);
 
+// Returns the compact automatic viewport width for a computed physical
+// capacity.  Auto-fit deliberately reserves one third of the capacity for a
+// calmer queue behind the display, so it uses floor(2 * capacity / 3).  A
+// non-zero capacity always retains one visible column.
+std::size_t CalculateCompactAutoFitColumns(std::size_t availableColumns);
+
 // Capacity planning uses the three-drone average, but each incoming glyph is
 // admitted using its exact lit-pixel demand.  This helper keeps the
 // reservation test shared and unit-testable: already-reserved drones cannot

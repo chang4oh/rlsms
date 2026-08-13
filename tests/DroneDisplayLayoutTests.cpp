@@ -61,6 +61,16 @@ void TestClampedAndBoundaryInputs() {
     CHECK(enormousLineCount.totalVisibleColumns == 0);
 }
 
+void TestCompactAutoFitLeavesOneThirdForQueues() {
+    CHECK(drone_display::CalculateCompactAutoFitColumns(0) == 0);
+    // A non-empty display never collapses below a one-column viewport.
+    CHECK(drone_display::CalculateCompactAutoFitColumns(1) == 1);
+    CHECK(drone_display::CalculateCompactAutoFitColumns(2) == 1);
+    CHECK(drone_display::CalculateCompactAutoFitColumns(3) == 2);
+    CHECK(drone_display::CalculateCompactAutoFitColumns(33) == 22);
+    CHECK(drone_display::CalculateCompactAutoFitColumns(180) == 120);
+}
+
 void TestExactGlyphReservations() {
     // `A` is a representative dense 7-high CSV glyph: its physical columns
     // need 6 + 2 + 6 lit drones (the trailing separator is dark).  The
@@ -78,6 +88,7 @@ int main() {
     TestCsvDerivedConstants();
     TestOneHundredDroneCapacityAcrossLines();
     TestClampedAndBoundaryInputs();
+    TestCompactAutoFitLeavesOneThirdForQueues();
     TestExactGlyphReservations();
 
     if (failures != 0) {

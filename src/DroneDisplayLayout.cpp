@@ -33,6 +33,18 @@ DroneDisplayLayout CalculateDroneDisplayLayout(
     return layout;
 }
 
+std::size_t CalculateCompactAutoFitColumns(const std::size_t availableColumns) {
+    if (availableColumns == 0) {
+        return 0;
+    }
+
+    // Decompose first so the multiplication cannot overflow for a theoretical
+    // size_t-sized fleet.  This is exactly floor(2 * availableColumns / 3).
+    const std::size_t wholeThirds = availableColumns / 3;
+    const std::size_t remainder = availableColumns % 3;
+    return std::max<std::size_t>(1, wholeThirds * 2 + (remainder * 2) / 3);
+}
+
 bool CanReserveCompleteGlyph(
     const std::size_t queuedDroneCount,
     const std::size_t alreadyReservedDroneCount,

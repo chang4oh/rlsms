@@ -161,14 +161,22 @@ void Runner::RefreshTypingPresence() {
 
 void Runner::ApplySharedTickerGeometry() {
     tickerLineCount = std::clamp(tickerLineCount, 1, 10);
-    // Width is not an operator knob in the queue model: divide the fleet
-    // across the requested number of lines using the CSV-derived planning
-    // cost of roughly three drones per seven-high display column.
-    autoFitTickerWidth = true;
-    tickerViewportColumns = std::clamp(
+    // Divide the fleet across the selected lines using the CSV-derived
+    // planning cost of roughly three drones per seven-high display column.
+    // Auto-fit deliberately keeps one third of that capacity in the waiting
+    // queues, so the visible viewport uses a compact two-thirds.
+    const int availableColumns = std::clamp(
         std::max(1, swarm.GetOptimalDisplayWidthForLines(tickerLineCount)),
         1,
         180);
+    const int autoFitColumns = static_cast<int>(
+        drone_display::CalculateCompactAutoFitColumns(
+            static_cast<std::size_t>(availableColumns)));
+    if (autoFitTickerWidth) {
+        tickerViewportColumns = autoFitColumns;
+    } else {
+        tickerViewportColumns = std::clamp(tickerViewportColumns, 1, availableColumns);
+    }
 
     // The ticker cache supplies a flat message source only.  Its legacy
     // character-cell geometry is deliberately kept minimal; the physical
@@ -286,7 +294,7 @@ void Runner::Initialize() {
     groundModel = LoadModelFromMesh(groundMesh);
     // add base color
     groundModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = grassTexture;
-
+    // groundModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].color = LIGHTGRAY;
     // load image
     moonTexture = LoadTexture("resources/moon.png");
     // create geometry; res x and res y is subdivision
@@ -421,32 +429,72 @@ void Runner::Update() {
         swarm.GetMessageRevision(),
         swarm.GetUserPresentationRevision(),
         tickerBuildConfig);
+    const std::size_t configuredColumnsPerInterval =
+        std::max<std::size_t>(1, tickerMotion.charactersPerTick);
+    const double configuredInterval = tickerMotion.tickIntervalSeconds;
+    // A ticker can request a faster cadence than the drones can physically
+    // hold. Limit the *logical* cadence to the fleet's travel capability, so
+    // a high UI setting slows gracefully instead of producing catch-up shakes.
+    const double requestedSecondsPerColumn = configuredInterval > 0.0
+                                                 ? configuredInterval /
+                                                       static_cast<double>(configuredColumnsPerInterval)
+                                                 : 0.0;
+    const double minimumSecondsPerColumn =
+        static_cast<double>(std::max(0.01f, swarm.GetDisplaySpacing())) /
+        static_cast<double>(std::max(0.01f, swarm.GetMaximumDroneSpeed()));
+    const double secondsPerColumn = requestedSecondsPerColumn > 0.0
+                                        ? std::max(requestedSecondsPerColumn, minimumSecondsPerColumn)
+                                        : 0.0;
+    bool reelChanged = false;
     if (tickerRebuilt) {
-        if (swarm.SetTickerReelView(tickerState)) {
-            tickerState.tickAccumulatorSeconds = 0.0;
-        }
-    } else if ((swarm.IsDisplayLooping() || swarm.HasPendingTypingColumns()) &&
-               !tickerMotion.paused && tickerMotion.tickIntervalSeconds > 0.0) {
-        // This is deliberately cadence-driven, not formation-completion-driven:
-        // a new column can enter the right edge while the outgoing left column
-        // is still flying back to the queue.  A tick moves native physical CSV
-        // columns, not whole character stations, from right to left.
+        reelChanged = swarm.SetTickerReelView(tickerState);
+    }
+
+    const bool canScroll =
+        (swarm.IsDisplayLooping() || swarm.IsTypingDisplayActive()) &&
+        !tickerMotion.paused && secondsPerColumn > 0.0;
+    if (canScroll) {
+        // Logical source ownership changes at whole physical columns, while
+        // SetTickerScrollState advances the visible targets every frame. This
+        // keeps leftward movement linear even on variable frame times.
         tickerState.tickAccumulatorSeconds += std::min(
             static_cast<double>(GetFrameTime()),
-            tickerMotion.tickIntervalSeconds);
-        if (tickerState.tickAccumulatorSeconds >= tickerMotion.tickIntervalSeconds) {
-            tickerState.tickAccumulatorSeconds = 0.0;
-            const std::size_t columns = std::max<std::size_t>(1, tickerMotion.charactersPerTick);
+            0.10);
+        bool keepAdvancing = true;
+        bool advancedOwnership = false;
+        while (keepAdvancing && tickerState.tickAccumulatorSeconds >= secondsPerColumn) {
+            tickerState.tickAccumulatorSeconds -= secondsPerColumn;
             if (swarm.IsDisplayLooping()) {
-                swarm.AdvanceDisplayLoop(columns);
+                keepAdvancing = swarm.AdvanceDisplayLoop(1);
             } else {
-                swarm.AdvanceTypingDisplay(columns);
+                keepAdvancing = swarm.AdvanceTypingDisplay(1);
             }
+            advancedOwnership |= keepAdvancing;
         }
+        if (!keepAdvancing) {
+            tickerState.tickAccumulatorSeconds = 0.0;
+        }
+        const float normalizedPhase = static_cast<float>(std::clamp(
+            tickerState.tickAccumulatorSeconds / secondsPerColumn,
+            0.0,
+            0.999999));
+        const float columnsPerSecond = static_cast<float>(1.0 / secondsPerColumn);
+        // Advance queue ownership first, then set the wrapped fractional
+        // phase once. This makes a column at phase 0.999 and its successor at
+        // phase 0 occupy the same physical point instead of hopping a cell.
+        swarm.SetTickerScrollState(
+            normalizedPhase, columnsPerSecond, reelChanged || advancedOwnership);
+    } else if (secondsPerColumn > 0.0) {
+        // Pausing freezes the current fractional position rather than snapping
+        // a nearly completed column back to its prior grid boundary.
+        const float normalizedPhase = static_cast<float>(std::clamp(
+            tickerState.tickAccumulatorSeconds / secondsPerColumn,
+            0.0,
+            0.999999));
+        swarm.SetTickerScrollState(normalizedPhase, 0.0f);
     } else {
-        // A paused display or a draft with no newly typed columns does not
-        // accrue hidden scroll time that would skip a visible column.
         tickerState.tickAccumulatorSeconds = 0.0;
+        swarm.SetTickerScrollState(0.0f, 0.0f);
     }
 
     swarm.AnimateDrones();
@@ -459,10 +507,21 @@ void Runner::DrawMessageTickerPanel() {
                                      : 8.0f * imguiScale;
     const float requestedTickerWidth =
         characterWidth * static_cast<float>(std::max(1, tickerViewportColumns)) + style.WindowPadding.x * 2.0f;
-    const float panelWidth = std::max(
+    const float requestedPanelWidth = std::max(
         430.0f * imguiScale,
         requestedTickerWidth + style.WindowPadding.x * 4.0f);
     const float panelMargin = 20.0f * imguiScale;
+    // The display width may be intentionally large, but this is a control
+    // panel rather than a preview canvas. Keeping it within the viewport
+    // avoids a saved ImGui window stretching past the screen on wide fleets.
+    const float maximumPanelWidth = std::max(
+        1.0f,
+        static_cast<float>(GetScreenWidth()) - panelMargin * 2.0f);
+    const float minimumPanelWidth = std::min(360.0f * imguiScale, maximumPanelWidth);
+    const float panelWidth = std::min(requestedPanelWidth, maximumPanelWidth);
+    ImGui::SetNextWindowSizeConstraints(
+        ImVec2(minimumPanelWidth, 0.0f),
+        ImVec2(maximumPanelWidth, FLT_MAX));
     ImGui::SetNextWindowPos(
         ImVec2(
             std::max(panelMargin, static_cast<float>(GetScreenWidth()) - panelWidth - panelMargin),
@@ -504,14 +563,43 @@ void Runner::DrawMessageTickerPanel() {
             swarm.SetDroneCount(droneCount);
             ApplySharedTickerGeometry();
         }
-        const int calculatedColumns = swarm.GetOptimalDisplayWidthForLines(tickerLineCount);
+        const int calculatedColumns = std::clamp(
+            std::max(1, swarm.GetOptimalDisplayWidthForLines(tickerLineCount)),
+            1,
+            180);
+        const int autoFitColumns = static_cast<int>(
+            drone_display::CalculateCompactAutoFitColumns(
+                static_cast<std::size_t>(calculatedColumns)));
+        if (ImGui::Checkbox("Auto-fit display columns", &autoFitTickerWidth)) {
+            ApplySharedTickerGeometry();
+        }
+        if (!autoFitTickerWidth) {
+            int requestedColumns = std::clamp(tickerViewportColumns, 1, calculatedColumns);
+            if (ImGui::SliderInt(
+                    "Display columns per line",
+                    &requestedColumns,
+                    1,
+                    calculatedColumns)) {
+                tickerViewportColumns = requestedColumns;
+                ApplySharedTickerGeometry();
+            }
+        }
+        if (autoFitTickerWidth) {
+            ImGui::TextDisabled(
+                "Using %d of %d available display column%s per line (compact auto-fit) | %d drones/column planning cost",
+                autoFitColumns,
+                calculatedColumns,
+                autoFitColumns == 1 ? "" : "s",
+                swarm.GetAverageDronesPerColumn());
+        } else {
+            ImGui::TextDisabled(
+                "Using %d of %d available display columns per line | %d drones/column planning cost",
+                tickerViewportColumns,
+                calculatedColumns,
+                swarm.GetAverageDronesPerColumn());
+        }
         ImGui::TextDisabled(
-            "Up to %d display column%s per line | %d drones/column planning cost",
-            calculatedColumns,
-            calculatedColumns == 1 ? "" : "s",
-            swarm.GetAverageDronesPerColumn());
-        ImGui::TextDisabled(
-            "%d active display drones | %d queued in %d seven-high columns",
+            "%d active display drones | %d queued across %d waiting columns",
             swarm.GetActiveDisplayDroneCount(),
             swarm.GetQueuedDroneCount(),
             swarm.GetQueueColumnCount());
@@ -519,6 +607,115 @@ void Runner::DrawMessageTickerPanel() {
         ImGui::TextDisabled(
             "%s: queue -> right edge -> left edge -> queue",
             swarm.IsTypingDisplayActive() ? "Typing live" : "Looping");
+
+        if (ImGui::CollapsingHeader("Display placement", ImGuiTreeNodeFlags_DefaultOpen)) {
+            const Vector3 currentOffset = swarm.GetDisplayOffset();
+            float offset[] = {currentOffset.x, currentOffset.y, currentOffset.z};
+            if (ImGui::DragFloat3(
+                    "Distance from takeoff (X / Y / Z m)",
+                    offset,
+                    0.25f,
+                    -250.0f,
+                    250.0f,
+                    "%.1f")) {
+                swarm.AddDisplayOffset({
+                    offset[0] - currentOffset.x,
+                    offset[1] - currentOffset.y,
+                    offset[2] - currentOffset.z,
+                });
+            }
+
+            const Vector3 currentRotation = swarm.GetDisplayRotation();
+            float pitchDegrees = currentRotation.x * RAD2DEG;
+            if (ImGui::SliderFloat("Pitch (degrees)", &pitchDegrees, -85.0f, 85.0f, "%.0f")) {
+                swarm.AddDisplayRotation({
+                    pitchDegrees * DEG2RAD - currentRotation.x,
+                    0.0f,
+                    0.0f,
+                });
+            }
+            float yawDegrees = currentRotation.y * RAD2DEG;
+            if (ImGui::SliderFloat("Yaw (degrees)", &yawDegrees, -180.0f, 180.0f, "%.0f")) {
+                swarm.AddDisplayRotation({
+                    0.0f,
+                    yawDegrees * DEG2RAD - currentRotation.y,
+                    0.0f,
+                });
+            }
+
+            ImGui::TextDisabled("Placement warning limits");
+            float minimumHeight = placementWarningMinimumHeight;
+            if (ImGui::DragFloat(
+                    "Warn below height (m)",
+                    &minimumHeight,
+                    0.25f,
+                    0.0f,
+                    std::max(0.0f, placementWarningMaximumHeight - 1.0f),
+                    "%.1f")) {
+                placementWarningMinimumHeight = std::min(
+                    minimumHeight,
+                    placementWarningMaximumHeight - 1.0f);
+            }
+            float maximumHeight = std::max(
+                placementWarningMaximumHeight,
+                placementWarningMinimumHeight + 1.0f);
+            if (ImGui::DragFloat(
+                    "Warn above height (m)",
+                    &maximumHeight,
+                    0.25f,
+                    placementWarningMinimumHeight + 1.0f,
+                    300.0f,
+                    "%.1f")) {
+                placementWarningMaximumHeight = std::max(
+                    maximumHeight,
+                    placementWarningMinimumHeight + 1.0f);
+            }
+            ImGui::DragFloat(
+                "Warn past distance (m)",
+                &placementWarningMaximumDistance,
+                0.5f,
+                1.0f,
+                500.0f,
+                "%.1f");
+
+            const Vector3 appliedOffset = swarm.GetDisplayOffset();
+            const float horizontalDistance = std::sqrt(
+                appliedOffset.x * appliedOffset.x + appliedOffset.z * appliedOffset.z);
+            const float takeoffDistance = std::sqrt(
+                horizontalDistance * horizontalDistance + appliedOffset.y * appliedOffset.y);
+            const bool tooLow = appliedOffset.y < placementWarningMinimumHeight;
+            const bool tooHigh = appliedOffset.y > placementWarningMaximumHeight;
+            const bool tooFar = takeoffDistance > placementWarningMaximumDistance;
+            const ImVec4 placementWarningColor(1.0f, 0.65f, 0.15f, 1.0f);
+            if (tooLow) {
+                ImGui::TextColored(
+                    placementWarningColor,
+                    "Too low: %.1f m (minimum %.1f m)",
+                    appliedOffset.y,
+                    placementWarningMinimumHeight);
+            }
+            if (tooHigh) {
+                ImGui::TextColored(
+                    placementWarningColor,
+                    "Too high: %.1f m (maximum %.1f m)",
+                    appliedOffset.y,
+                    placementWarningMaximumHeight);
+            }
+            if (tooFar) {
+                ImGui::TextColored(
+                    placementWarningColor,
+                    "Too far from takeoff: %.1f m (limit %.1f m)",
+                    takeoffDistance,
+                    placementWarningMaximumDistance);
+            }
+            if (!tooLow && !tooHigh && !tooFar) {
+                ImGui::TextColored(
+                    ImVec4(0.25f, 1.0f, 0.35f, 1.0f),
+                    "Placement OK: %.1f m from takeoff (%.1f m horizontal)",
+                    takeoffDistance,
+                    horizontalDistance);
+            }
+        }
 
         if (ImGui::CollapsingHeader("Spacing", ImGuiTreeNodeFlags_DefaultOpen)) {
             int wordGapColumns = swarm.GetWordGapColumns();
@@ -642,7 +839,7 @@ void Runner::DrawMessageTickerPanel() {
             const std::string submittedText = composeBuffer;
             // Snapshot the live physical columns before storing/clearing the
             // input. The queue then moves that exact on-screen text left.
-            swarm.BeginDisplayLoop();
+            swarm.BeginDisplayLoopForSubmission();
             if (swarm.AppendMessage(activeUserId, submittedText, CurrentUnixMilliseconds()) != 0) {
                 composeBuffer.clear();
                 message_ticker::ClearTypingFor(tickerState.typingPresence, activeUserId);
@@ -656,17 +853,32 @@ void Runner::DrawMessageTickerPanel() {
 
         if (ImGui::CollapsingHeader("Playback & safety")) {
             int idleMilliseconds = static_cast<int>(typingIdleSeconds * 1000.0);
-            if (ImGui::SliderInt("Start scrolling after typing stops (ms)", &idleMilliseconds, 500, 10000)) {
+            if (ImGui::SliderInt("Start scrolling after typing stops (ms)", &idleMilliseconds, 100, 10000)) {
                 typingIdleSeconds = static_cast<double>(idleMilliseconds) / 1000.0;
             }
-            ImGui::TextDisabled("The live text stays on display for this pause, then begins moving left in the loop.");
+            ImGui::TextDisabled("After this brief pause, the current formation keeps moving left and the loop enters at the right edge.");
             int tickMilliseconds = static_cast<int>(tickerMotion.tickIntervalSeconds * 1000.0);
-            if (ImGui::SliderInt("Loop step (ms)", &tickMilliseconds, 50, 2000)) {
+            if (ImGui::SliderInt("Scroll interval (ms)", &tickMilliseconds, 50, 2000)) {
                 tickerMotion.tickIntervalSeconds = static_cast<double>(tickMilliseconds) / 1000.0;
             }
             int columnsPerMove = static_cast<int>(tickerMotion.charactersPerTick);
-            if (ImGui::SliderInt("Columns per move", &columnsPerMove, 1, 6)) {
+            if (ImGui::SliderInt("Columns per interval", &columnsPerMove, 1, 6)) {
                 tickerMotion.charactersPerTick = static_cast<std::size_t>(columnsPerMove);
+            }
+            const float requestedColumnsPerSecond =
+                tickerMotion.tickIntervalSeconds > 0.0
+                    ? static_cast<float>(tickerMotion.charactersPerTick) /
+                          static_cast<float>(tickerMotion.tickIntervalSeconds)
+                    : 0.0f;
+            const float maximumColumnsPerSecond = swarm.GetMaximumDroneSpeed() /
+                std::max(0.01f, swarm.GetDisplaySpacing());
+            ImGui::TextDisabled("Movement is interpolated continuously between columns.");
+            if (requestedColumnsPerSecond > maximumColumnsPerSecond) {
+                ImGui::TextColored(
+                    ImVec4(1.0f, 0.75f, 0.25f, 1.0f),
+                    "Requested %.1f columns/s; limited to %.1f for smooth flight.",
+                    requestedColumnsPerSecond,
+                    maximumColumnsPerSecond);
             }
             ImGui::Checkbox("Pause loop", &tickerMotion.paused);
             bool showDisplayGrid = swarm.IsDisplayGridVisible();
@@ -697,11 +909,12 @@ void Runner::DrawMessageTickerPanel() {
             }
             ImGui::TextDisabled("Names stay in history so display columns are reserved for text.");
             message_ticker::MessageId deleteRequested = 0;
-            if (ImGui::BeginChild(
-                    "QueueMessageHistory",
-                    ImVec2(0.0f, 110.0f * imguiScale),
-                    ImGuiChildFlags_Borders,
-                    ImGuiWindowFlags_AlwaysVerticalScrollbar)) {
+            const bool messageHistoryVisible = ImGui::BeginChild(
+                "QueueMessageHistory",
+                ImVec2(0.0f, 110.0f * imguiScale),
+                ImGuiChildFlags_Borders,
+                ImGuiWindowFlags_AlwaysVerticalScrollbar);
+            if (messageHistoryVisible) {
                 for (auto message = swarm.GetMessages().rbegin(); message != swarm.GetMessages().rend(); ++message) {
                     const message_ticker::UserProfile* user = FindUser(compactUsers, message->authorId);
                     const ImVec4 color = user != nullptr
@@ -715,8 +928,8 @@ void Runner::DrawMessageTickerPanel() {
                     }
                     ImGui::PopID();
                 }
-                ImGui::EndChild();
             }
+            ImGui::EndChild();
             if (deleteRequested != 0) {
                 swarm.DeleteMessage(deleteRequested);
             }
@@ -732,9 +945,11 @@ void Runner::DrawMessageTickerPanel() {
             swarm.GetMessageRevision(),
             swarm.GetUserPresentationRevision(),
             tickerBuildConfig);
-        if (swarm.SetTickerReelView(tickerState)) {
-            tickerState.tickAccumulatorSeconds = 0.0;
-        }
+        // A submitted message rebuilds the logical reel in this draw pass.
+        // Keep the physical clock's fractional column phase intact: resetting
+        // it here would move a partially scrolled formation back to the
+        // right on the following update before it continues left.
+        swarm.SetTickerReelView(tickerState);
 
         ImGui::End();
         return;
@@ -867,9 +1082,17 @@ void Runner::DrawMessageTickerPanel() {
         tickerGeometryChanged = true;
     }
     if (autoFitTickerWidth) {
+        const int availableColumns = std::clamp(
+            std::max(1, swarm.GetOptimalDisplayWidthForLines(tickerLineCount)),
+            1,
+            180);
+        const int autoFitColumns = static_cast<int>(
+            drone_display::CalculateCompactAutoFitColumns(
+                static_cast<std::size_t>(availableColumns)));
         ImGui::TextDisabled(
-            "Ticker width: %d character station(s) per line (auto)",
-            swarm.GetOptimalDisplayWidthForLines(tickerLineCount));
+            "Ticker width: %d of %d character station(s) per line (compact auto)",
+            autoFitColumns,
+            availableColumns);
         ImGui::SameLine();
         if (ImGui::SmallButton("Fit now")) {
             tickerGeometryChanged = true;

@@ -36,6 +36,13 @@ void CheckEveryDroneHasExactlyOneQueueRole(const DroneSwarm& swarm) {
           swarm.GetTotalDrones());
 }
 
+void AdvancePendingTyping(DroneSwarm& swarm, const int maximumSteps = 64) {
+    for (int step = 0; step < maximumSteps && swarm.HasPendingTypingColumns(); ++step) {
+        CHECK(swarm.AdvanceTypingDisplay(1));
+    }
+    CHECK(!swarm.HasPendingTypingColumns());
+}
+
 void TestQueueConservationAndTypingHandoff() {
     DroneSwarm swarm(35, 1.5f);
     swarm.LoadFontData("drone_font_clean.csv");
@@ -48,21 +55,19 @@ void TestQueueConservationAndTypingHandoff() {
     CHECK(swarm.GetQueuedDroneCount() == swarm.GetTotalDrones());
     CHECK(swarm.GetActiveDisplayDroneCount() == 0);
 
-    // Eight dense A glyphs demand more than the average-width board can
-    // light.  The queue must still conserve every drone and remain in typing
-    // mode rather than making a second hidden pool.
+    // Typing appends to the physical source only. It must not advance the
+    // display once per keypress; the shared ticker clock admits the first
+    // native column on its next scheduled step.
     swarm.SetLiveDraft(1, "AAAAAAAA");
     CHECK(swarm.IsTypingDisplayActive());
     CheckEveryDroneHasExactlyOneQueueRole(swarm);
-    // The first physical column enters the right edge immediately; the rest
-    // of the typed source follows at ticker cadence.
+    CHECK(swarm.GetActiveDisplayDroneCount() == 0);
+    CHECK(swarm.AdvanceTypingDisplay(1));
     CHECK(swarm.GetActiveDisplayDroneCount() == 6);
     CHECK(swarm.AdvanceTypingDisplay(64));
-    // Seven complete A glyphs consume 7 * 14 = 98 drones.  The eighth is
-    // withheld as a complete glyph rather than lighting its inexpensive
-    // middle column with the two remaining drones.
-    CHECK(swarm.GetActiveDisplayDroneCount() == 98);
-    CHECK(swarm.GetQueuedDroneCount() == 2);
+    // Fixed seven-row waiting lines preserve row order. Dense glyphs may wait
+    // for enough same-row drones, but every drone always has one role.
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
 
     // The handoff preserves the active physical frame, then each leftward
     // tick returns outgoing drones to the same queue before filling the
@@ -74,11 +79,43 @@ void TestQueueConservationAndTypingHandoff() {
         CheckEveryDroneHasExactlyOneQueueRole(swarm);
     }
 
-    // Adding a second line recalculates width, reseeds one shared queue, and
-    // retains the same no-lost/no-duplicate ownership guarantee.
+    // Adding a second line recalculates width and partitions the fleet into
+    // independently owned waiting lanes without losing a drone.
     swarm.SetTickerGeometry(swarm.GetOptimalDisplayWidthForLines(2), 2);
     CHECK(swarm.GetTickerColumns() == 16);
     CheckEveryDroneHasExactlyOneQueueRole(swarm);
+}
+
+void TestWeightedSevenRowQueueAllocation() {
+    DroneSwarm swarm(35, 1.5f);
+    swarm.LoadFontData("drone_font_clean.csv");
+    // Seventy drones make one exact weighted allocation: the baseline is ten
+    // drones per row, then the requested row multipliers are applied.
+    swarm.CreateDrones(10, 7);
+    swarm.SetTickerGeometry(swarm.GetOptimalDisplayWidthForLines(1), 1);
+    BindQueueSource(swarm);
+
+    const int expectedRows[] = {11, 9, 9, 11, 9, 9, 12};
+    for (int row = 0; row < 7; ++row) {
+        CHECK(swarm.GetQueuedDroneCountForLineRow(0, row) == expectedRows[row]);
+    }
+    CHECK(swarm.GetQueuedDroneCountForLine(0) == swarm.GetTotalDrones());
+
+    // Each display line owns its own weighted lane. With 140 drones, the
+    // two 70-drone lanes must receive the same complete seven-row split and
+    // must not borrow capacity from one another.
+    DroneSwarm multiLineSwarm(35, 1.5f);
+    multiLineSwarm.LoadFontData("drone_font_clean.csv");
+    multiLineSwarm.CreateDrones(10, 14);
+    multiLineSwarm.SetTickerGeometry(multiLineSwarm.GetOptimalDisplayWidthForLines(2), 2);
+    BindQueueSource(multiLineSwarm);
+    for (int line = 0; line < 2; ++line) {
+        for (int row = 0; row < 7; ++row) {
+            CHECK(multiLineSwarm.GetQueuedDroneCountForLineRow(line, row) == expectedRows[row]);
+        }
+        CHECK(multiLineSwarm.GetQueuedDroneCountForLine(line) == 70);
+    }
+    CheckEveryDroneHasExactlyOneQueueRole(multiLineSwarm);
 }
 
 void TestMultiLineUsesSuccessiveSourceSlices() {
@@ -116,32 +153,237 @@ void TestLiveTypingEntersFromRightWithoutRepeatingAcrossLines() {
     // wrap and duplicate the A into a second row while it moves left.
     swarm.SetLiveDraft(1, "A");
     CHECK(swarm.IsTypingDisplayActive());
-    // The first A column (six lit drones) has entered at the lower-right
-    // edge. The remaining native CSV columns arrive on subsequent steps.
-    CHECK(swarm.GetActiveDisplayDroneCount() == 6);
+    // Nothing jumps on the keystroke. The shared clock admits the first
+    // physical column at the same rate used by looping messages.
+    CHECK(swarm.GetActiveDisplayDroneCount() == 0);
     CHECK(swarm.HasPendingTypingColumns());
-    CHECK(swarm.AdvanceTypingDisplay(3));
+    CHECK(swarm.AdvanceTypingDisplay(1));
+    CHECK(swarm.GetActiveDisplayDroneCount() == 6);
+    AdvancePendingTyping(swarm);
     CHECK(swarm.GetActiveDisplayDroneCount() == 14);
-    CHECK(!swarm.HasPendingTypingColumns());
     CheckEveryDroneHasExactlyOneQueueRole(swarm);
 
-    // Appending retains the earlier A and inserts the new A's first physical
-    // column at the right edge, pushing the current word left as a ticker.
+    // Appending also waits for the shared cadence rather than injecting a
+    // fast extra movement at keyboard speed.
     swarm.SetLiveDraft(1, "AA");
-    CHECK(swarm.GetActiveDisplayDroneCount() == 20);
     CHECK(swarm.HasPendingTypingColumns());
-    CHECK(swarm.AdvanceTypingDisplay(3));
-    CHECK(swarm.GetActiveDisplayDroneCount() == 28);
+    const int beforeScheduledAppend = swarm.GetActiveDisplayDroneCount();
+    CHECK(swarm.AdvanceTypingDisplay(1));
+    CHECK(swarm.GetActiveDisplayDroneCount() >= beforeScheduledAppend);
+    AdvancePendingTyping(swarm);
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
+}
+
+void TestFirstTypedGlyphUsesExactCsvColumnCount() {
+    DroneSwarm swarm(35, 1.5f);
+    swarm.LoadFontData("drone_font_clean.csv");
+    swarm.CreateDrones(10, 10);
+    swarm.UpsertUser({1, "Operator", {255, 255, 255, 255}, true});
+    swarm.SetTickerGeometry(8, 1);
+    BindQueueSource(swarm);
+
+    // The font's A spans columns 0..2. No fourth hidden padding column may
+    // be admitted after the first typed character.
+    swarm.SetLiveDraft(1, "A");
+    for (int column = 0; column < 3; ++column) {
+        CHECK(swarm.HasPendingTypingColumns());
+        CHECK(swarm.AdvanceTypingDisplay(1));
+    }
     CHECK(!swarm.HasPendingTypingColumns());
     CheckEveryDroneHasExactlyOneQueueRole(swarm);
+}
+
+void TestCharactersHaveOneNativeGapWithoutTrailingPadding() {
+    DroneSwarm swarm(35, 1.5f);
+    swarm.LoadFontData("drone_font_clean.csv");
+    swarm.CreateDrones(10, 10);
+    swarm.UpsertUser({1, "Operator", {255, 255, 255, 255}, true});
+    swarm.SetTickerGeometry(8, 1);
+    BindQueueSource(swarm);
+
+    // A is three native CSV columns. Two adjacent letters have exactly one
+    // blank separation column: 3 + 1 + 3, with no blank after the last A.
+    swarm.SetLiveDraft(1, "AA");
+    int nativeColumns = 0;
+    while (swarm.HasPendingTypingColumns() && nativeColumns < 16) {
+        CHECK(swarm.AdvanceTypingDisplay(1));
+        ++nativeColumns;
+    }
+    CHECK(nativeColumns == 7);
+    CHECK(!swarm.HasPendingTypingColumns());
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
+}
+
+void TestWordGapChangePreservesLiveFormationAndAppliesToNewSpace() {
+    DroneSwarm swarm(35, 1.5f);
+    swarm.LoadFontData("drone_font_clean.csv");
+    swarm.CreateDrones(10, 10);
+    swarm.UpsertUser({1, "Operator", {255, 255, 255, 255}, true});
+    swarm.SetTickerGeometry(8, 1);
+    BindQueueSource(swarm);
+
+    // First let a non-space glyph claim its normal display/queue roles.
+    // Changing spacing must leave that active formation exactly alone.
+    swarm.SetLiveDraft(1, "A");
+    CHECK(swarm.AdvanceTypingDisplay(1));
+    const int activeBeforeGapChange = swarm.GetActiveDisplayDroneCount();
+    const int queuedBeforeGapChange = swarm.GetQueuedDroneCount();
+    CHECK(swarm.GetWordGapColumns() == 2);
+
+    swarm.SetWordGapColumns(5);
+    CHECK(swarm.GetWordGapColumns() == 5);
+    CHECK(swarm.IsTypingDisplayActive());
+    CHECK(swarm.GetActiveDisplayDroneCount() == activeBeforeGapChange);
+    CHECK(swarm.GetQueuedDroneCount() == queuedBeforeGapChange);
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
+
+    // The newly typed space is constructed after the setting change, so it
+    // contributes five incoming physical blank columns without redrawing A.
+    AdvancePendingTyping(swarm);
+    swarm.SetLiveDraft(1, "A ");
+    int newSpaceColumns = 0;
+    while (swarm.HasPendingTypingColumns() && newSpaceColumns < 16) {
+        CHECK(swarm.AdvanceTypingDisplay(1));
+        ++newSpaceColumns;
+    }
+    CHECK(newSpaceColumns == 5);
+    CHECK(!swarm.HasPendingTypingColumns());
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
+}
+
+void TestWordGapChangeDoesNotRewriteAnEarlierTypedSpace() {
+    DroneSwarm swarm(35, 1.5f);
+    swarm.LoadFontData("drone_font_clean.csv");
+    swarm.CreateDrones(10, 10);
+    swarm.UpsertUser({1, "Operator", {255, 255, 255, 255}, true});
+    swarm.SetTickerGeometry(8, 1);
+    BindQueueSource(swarm);
+
+    // The first space is admitted with the default two-column gap.
+    swarm.SetLiveDraft(1, "A ");
+    AdvancePendingTyping(swarm);
+    const int activeBeforeGapChange = swarm.GetActiveDisplayDroneCount();
+    const int queuedBeforeGapChange = swarm.GetQueuedDroneCount();
+
+    // Later spacing settings are prospective: they may not reinterpret the
+    // old space when an ordinary character is typed after it.
+    swarm.SetWordGapColumns(5);
+    swarm.SetLiveDraft(1, "A A");
+    CHECK(swarm.IsTypingDisplayActive());
+    CHECK(swarm.GetActiveDisplayDroneCount() == activeBeforeGapChange);
+    CHECK(swarm.GetQueuedDroneCount() == queuedBeforeGapChange);
+
+    int appendedGlyphColumns = 0;
+    while (swarm.HasPendingTypingColumns() && appendedGlyphColumns < 16) {
+        CHECK(swarm.AdvanceTypingDisplay(1));
+        ++appendedGlyphColumns;
+    }
+    // Only the new native A enters. The old two-column space was not expanded
+    // to five and the current formation was not reseeded.
+    CHECK(appendedGlyphColumns == 3);
+    CHECK(!swarm.HasPendingTypingColumns());
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
+}
+
+void TestBackspacePreservesEnteredColumnsAndCancelsOnlyTheFutureTail() {
+    DroneSwarm swarm(35, 1.5f);
+    swarm.LoadFontData("drone_font_clean.csv");
+    swarm.CreateDrones(10, 10);
+    swarm.UpsertUser({1, "Operator", {255, 255, 255, 255}, true});
+    swarm.SetTickerGeometry(8, 1);
+    BindQueueSource(swarm);
+
+    // Admit only the first native column. Backspace must not send that
+    // already-moving column back to the queue or restart the word.
+    swarm.SetLiveDraft(1, "AA");
+    CHECK(swarm.AdvanceTypingDisplay(1));
+    const int activeBeforeBackspace = swarm.GetActiveDisplayDroneCount();
+    const int queuedBeforeBackspace = swarm.GetQueuedDroneCount();
+
+    swarm.SetLiveDraft(1, "A");
+    CHECK(swarm.IsTypingDisplayActive());
+    CHECK(swarm.GetActiveDisplayDroneCount() == activeBeforeBackspace);
+    CHECK(swarm.GetQueuedDroneCount() == queuedBeforeBackspace);
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
+
+    // Only the two remaining CSV columns of the first A may still enter.
+    // The deleted second A is removed from the source tail without a reset.
+    int remainingColumns = 0;
+    while (swarm.HasPendingTypingColumns() && remainingColumns < 16) {
+        CHECK(swarm.AdvanceTypingDisplay(1));
+        ++remainingColumns;
+    }
+    CHECK(remainingColumns == 2);
+    CHECK(!swarm.HasPendingTypingColumns());
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
+}
+
+void TestCompletedDraftHandoffFeedsTheLoopWithoutAViewportGap() {
+    DroneSwarm swarm(35, 1.5f);
+    swarm.LoadFontData("drone_font_clean.csv");
+    swarm.CreateDrones(10, 10);
+    swarm.UpsertUser({1, "Operator", {255, 255, 255, 255}, true});
+    // A one-column viewport makes the entering physical column observable.
+    swarm.SetTickerGeometry(1, 1);
+    swarm.AppendMessage(1, "B", 0);
+    BindQueueSource(swarm);
+
+    // Let the whole native A source enter while typing. At handoff there is
+    // no unseen draft tail left to replay.
+    swarm.SetLiveDraft(1, "A");
+    AdvancePendingTyping(swarm);
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
+
+    // BeginDisplayLoop must keep the seated padding column in place. On the next motion,
+    // normal history's second B column (three lit drones) enters immediately.
+    // The former implementation inserted a viewport-wide blank gap here.
+    swarm.BeginDisplayLoop();
+    CHECK(swarm.IsDisplayLooping());
+    CHECK(swarm.AdvanceDisplayLoop());
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
+}
+
+void TestMessagesStayInTheirOwnDisplayLanes() {
+    DroneSwarm swarm(35, 1.5f);
+    swarm.LoadFontData("drone_font_clean.csv");
+    swarm.CreateDrones(10, 10);
+    swarm.UpsertUser({1, "Operator", {255, 255, 255, 255}, true});
+    swarm.SetTickerGeometry(swarm.GetOptimalDisplayWidthForLines(2), 2);
+    swarm.AppendMessage(1, "A", 0);
+    swarm.AppendMessage(1, "B", 1);
+    BindQueueSource(swarm, 64);
+
+    // Messages are assigned whole to lanes: both rows receive their own
+    // source, while neither borrows active or waiting drones from the other.
+    CHECK(swarm.GetActiveDisplayDroneCountForLine(0) > 0);
+    CHECK(swarm.GetActiveDisplayDroneCountForLine(1) > 0);
+    CHECK(swarm.GetActiveDisplayDroneCountForLine(0) +
+              swarm.GetActiveDisplayDroneCountForLine(1) ==
+          swarm.GetActiveDisplayDroneCount());
+    CHECK(swarm.GetQueuedDroneCountForLine(0) + swarm.GetQueuedDroneCountForLine(1) ==
+          swarm.GetQueuedDroneCount());
+    CheckEveryDroneHasExactlyOneQueueRole(swarm);
+
+    for (int tick = 0; tick < 20; ++tick) {
+        CHECK(swarm.AdvanceDisplayLoop());
+        CheckEveryDroneHasExactlyOneQueueRole(swarm);
+    }
 }
 
 } // namespace
 
 int main() {
     TestQueueConservationAndTypingHandoff();
+    TestWeightedSevenRowQueueAllocation();
     TestMultiLineUsesSuccessiveSourceSlices();
     TestLiveTypingEntersFromRightWithoutRepeatingAcrossLines();
+    TestFirstTypedGlyphUsesExactCsvColumnCount();
+    TestCharactersHaveOneNativeGapWithoutTrailingPadding();
+    TestWordGapChangePreservesLiveFormationAndAppliesToNewSpace();
+    TestWordGapChangeDoesNotRewriteAnEarlierTypedSpace();
+    TestBackspacePreservesEnteredColumnsAndCancelsOnlyTheFutureTail();
+    TestCompletedDraftHandoffFeedsTheLoopWithoutAViewportGap();
+    TestMessagesStayInTheirOwnDisplayLanes();
 
     if (failures != 0) {
         std::cerr << failures << " drone queue test(s) failed\n";

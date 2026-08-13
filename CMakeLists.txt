@@ -194,6 +194,14 @@ if (BUILD_TESTING)
     target_include_directories(drone_queue_tests PRIVATE include resources/shaders)
     target_link_libraries(drone_queue_tests PRIVATE message_ticker_core raylib)
     add_test(NAME drone_queue_tests COMMAND drone_queue_tests)
+
+    add_executable(drone_motion_tests
+            tests/DroneMotionTests.cpp
+            src/Drone.cpp
+    )
+    target_include_directories(drone_motion_tests PRIVATE include resources/shaders)
+    target_link_libraries(drone_motion_tests PRIVATE raylib)
+    add_test(NAME drone_motion_tests COMMAND drone_motion_tests)
 endif()
 
 

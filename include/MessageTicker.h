@@ -73,7 +73,9 @@ struct ReelGeometry {
 // not appear here, so neither can accidentally force a per-frame rebuild.
 struct TickerBuildConfig {
     TickerSelection selection;
-    std::size_t gapCharacters = 8;
+    // Keep the loop readable without leaving a long silent section between
+    // messages. Operators can still increase this from the display panel.
+    std::size_t gapCharacters = 2;
     ReelGeometry geometry{};
     // Presentation-only switch for the ticker and physical drone display.
     // The message store and the ordinary history UI always retain author
