@@ -1,2 +1,5 @@
 .gitattributes
 .idea
+emsdk/
+raylib/
+build-wasm/

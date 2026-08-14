@@ -1,3 +1,5 @@
+
+
 cmake_minimum_required(VERSION 4.2)
 
 # Name of the whole CMake project.
@@ -122,6 +124,16 @@ function(setup_raylib_target target)
     )
 
 
+    # emscripten uses virtual in-browser filesystem
+    # each files must be explicitly packaged into it
+    if (EMSCRIPTEN)
+        set_target_properties(${target} PROPERTIES SUFFIX ".html")
+        target_link_options(${target} PRIVATE
+                "--preload-file=${CMAKE_SOURCE_DIR}/resources@resources"
+        )
+    endif()
+
+
     # After building the executable,
     # copy resources folder beside the .exe
     #
@@ -146,6 +158,7 @@ function(setup_raylib_target target)
     )
 
 endfunction()
+
 
 
 
@@ -221,9 +234,16 @@ add_executable(
 )
 
 
+# for RLSMS2
 # Same setup as the main program.
 # No need to rewrite all the commands.
 setup_raylib_target(rlsms2)
+
+if (EMSCRIPTEN)
+    target_link_options(rlsms2 PRIVATE
+            "--preload-file=${CMAKE_SOURCE_DIR}/Test@Test"
+    )
+endif()
 
 # copy the resources beside the executable
 # another option would be to directly place resource to debug
