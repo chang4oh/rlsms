@@ -7,35 +7,13 @@
 #include "imgui.h"
 #include "misc/cpp/imgui_stdlib.h"
 
-#if defined(PLATFORM_WEB)
-    #include <emscripten/emscripten.h>
-#endif
-
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <vector>
 
-#if defined(PLATFORM_WEB)
-    #define GLSL_VERSION 100
-#else
-    #define GLSL_VERSION 330
-#endif
-
 namespace {
-
-#if defined(PLATFORM_WEB)
-    namespace {
-        void UpdateDrawFrameWeb(void* runnerPtr) {
-            auto* runner = static_cast<Runner*>(runnerPtr);
-            runner->Update();
-            BeginDrawing();
-            runner->Draw();
-            EndDrawing();
-        }
-    } // namespace
-#endif
 
 const message_ticker::UserProfile* FindUser(
     const std::vector<message_ticker::UserProfile>& users,
@@ -115,21 +93,8 @@ Runner::Runner() : swarm(gridGroundSize, gridSpacing), timerLoc(),
                     boxSelected(false) {
 };
 
-#if defined(PLATFORM_WEB)
-void Runner::UpdateDrawFrameWeb(void* runnerPtr) {
-    auto* runner = static_cast<Runner*>(runnerPtr);
-    runner->Update();
-    BeginDrawing();
-    runner->Draw();
-    EndDrawing();
-}
-#endif
-
 void Runner::Run() {
     Initialize();
-#if defined(PLATFORM_WEB)
-    emscripten_set_main_loop_arg(UpdateDrawFrameWeb, this, 0, 1);
-#else
     while (!WindowShouldClose()) {
         Update();
         BeginDrawing();
@@ -137,7 +102,6 @@ void Runner::Run() {
         EndDrawing();
     }
     Shutdown();
-#endif
 }
 
 float Runner::GetDesiredImGuiScale() const {
@@ -298,8 +262,8 @@ void Runner::Initialize() {
     starSkybox = LoadModelFromMesh(starCube);
 
     starSkybox.materials[0].shader = LoadShader(
-    TextFormat("resources/shaders/glsl%i/starfield.vs", GLSL_VERSION),
-    TextFormat("resources/shaders/glsl%i/starfield.fs", GLSL_VERSION)
+    "resources/shaders/glsl330/starfield.vs",
+    "resources/shaders/glsl330/starfield.fs"
     );
 
     // bloom/glow setup
@@ -313,7 +277,7 @@ void Runner::Initialize() {
     SetTextureFilter(glowTarget.texture, TEXTURE_FILTER_BILINEAR);
 
     sceneTarget = LoadRenderTexture(GetScreenWidth(), GetScreenHeight());
-    bloomShader = LoadShader(0, TextFormat("resources/shaders/glsl%i/bloom.fs", GLSL_VERSION));
+    bloomShader = LoadShader(0, "resources/shaders/glsl330/bloom.fs");
 
     bloomSizeLoc = GetShaderLocation(bloomShader, "size");
     Vector2 screenSize = { (float)GetScreenWidth(), (float)GetScreenHeight() };
@@ -340,8 +304,7 @@ void Runner::Initialize() {
     // add base color
     moonModel.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = moonTexture;
 
-    shader = LoadShader(TextFormat("resources/shaders/glsl%i/lighting_instancing.vs", GLSL_VERSION),
-        TextFormat("resources/shaders/glsl%i/lighting.fs", GLSL_VERSION));
+    shader = LoadShader("resources/shaders/glsl330/lighting_instancing.vs", "resources/shaders/glsl330/lighting.fs");
     shader.locs[SHADER_LOC_VECTOR_VIEW] = GetShaderLocation(shader, "viewPos");
     shader.locs[SHADER_LOC_MATRIX_MVP] = GetShaderLocation(shader, "mvp");
     shader.locs[SHADER_LOC_MATRIX_MODEL] = GetShaderLocationAttrib(shader, "instanceTransform");

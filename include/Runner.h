@@ -1,9 +1,3 @@
-#if defined(PLATFORM_WEB)
-#define GLSL_VERSION 100
-#else
-#define GLSL_VERSION 330
-#endif
-
 #pragma once
 #include "raylib.h"
 #include "raymath.h"
@@ -99,7 +93,8 @@ private:
     float placementWarningMaximumDistance = 75.0f;
 
     void Initialize();  // initialize objects and variables
-
+    void Update();  // key press or any update
+    void Draw();    // draw shapes
     void Shutdown();    // deinitialize
     void HUD(); // displays data to screen
     void DrawMessageTickerPanel();
@@ -110,11 +105,7 @@ private:
     void ApplySharedTickerGeometry();
 
 public:
-    void Update();  // key press or any update
-    void Draw();    // draw shapes
     Runner();
     void Run();
-#if defined(PLATFORM_WEB)
-    static void UpdateDrawFrameWeb(void* runnerPtr);
-#endif
+
 };
