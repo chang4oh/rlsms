@@ -1,4 +1,2 @@
 .gitattributes
-.idea/
-raylib/
-build-wasm/
+.idea

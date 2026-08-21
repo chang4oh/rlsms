@@ -203,32 +203,3 @@ if (BUILD_TESTING)
     target_link_libraries(drone_motion_tests PRIVATE raylib)
     add_test(NAME drone_motion_tests COMMAND drone_motion_tests)
 endif()
-
-
-
-
-
-
-
-# -----------------------------
-# Test application
-# -----------------------------
-
-add_executable(
-        rlsms2
-
-        test.cpp
-)
-
-
-# Same setup as the main program.
-# No need to rewrite all the commands.
-setup_raylib_target(rlsms2)
-
-# copy the resources beside the executable
-# another option would be to directly place resource to debug
-add_custom_command(TARGET rlsms2 POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_SOURCE_DIR}/Test"
-        "$<TARGET_FILE_DIR:rlsms2>/Test"
-)
